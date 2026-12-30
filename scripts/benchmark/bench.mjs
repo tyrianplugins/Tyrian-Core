@@ -14,15 +14,15 @@ const MOBS_PER_PLAYER = 300
 const SCRIPT = '-Xms512M -Xmx4G -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=60000 -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:+UseStringDeduplication -XX:ReservedCodeCacheSize=160M'.split(' ')
 
 const quiet = (extra = '') => `antibot:\n  enabled: false\n${extra}`
+const with_ = (...flags) => ['-Xmx4G', '-XX:+UseG1GC', '-XX:ReservedCodeCacheSize=160M', '-XX:+UseStringDeduplication', '-XX:G1PeriodicGCInterval=60000', ...flags]
+const T = { jar: tyrian, java: java21, config: quiet(), script: true }
 const VARIANTS = [
-  { name: 'Purpur', jar: purpur, java: java21 },
-  { name: 'Tyrian, default settings', jar: tyrian, java: java21, config: quiet() },
-  { name: 'Tyrian, start script', jar: tyrian, java: java21, config: quiet(), script: true },
-  { name: 'Tyrian, start script, Java 25', jar: tyrian, java: java25, config: quiet(), script: true, flags: ['-XX:+UseCompactObjectHeaders'] },
-  { name: 'Tyrian, idle mobs always slowed', jar: tyrian, java: java21, config: quiet('performance:\n  idle-mobs:\n    only-under-load: false\n') },
-  { name: 'Tyrian + /tyrian optimize', jar: tyrian, java: java21, config: quiet(), optimize: true },
-  { name: 'Tyrian + optimize, Java 25 with compact headers', jar: tyrian, java: java25, config: quiet(), optimize: true, flags: ['-XX:+UseCompactObjectHeaders'] },
-  { name: 'Purpur (second run)', jar: purpur, java: java21 }
+  { ...T, name: 'Reference, 4 GB at once', script: false },
+  { ...T, name: 'A: free 40-70 (Java default)', only: with_('-Xms512M') },
+  { ...T, name: 'B: free 25-50', only: with_('-Xms512M', '-XX:MinHeapFreeRatio=25', '-XX:MaxHeapFreeRatio=50') },
+  { ...T, name: 'C: free 40-60, young at least 15%', only: with_('-Xms512M', '-XX:MinHeapFreeRatio=40', '-XX:MaxHeapFreeRatio=60', '-XX:+UnlockExperimentalVMOptions', '-XX:G1NewSizePercent=15') },
+  { ...T, name: 'D: free 10-25, young at least 20%', only: with_('-Xms512M', '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=25', '-XX:+UnlockExperimentalVMOptions', '-XX:G1NewSizePercent=20') },
+  { ...T, name: 'Reference again', script: false }
 ]
 
 if (process.env.PROFILE) {
@@ -40,7 +40,7 @@ function random (seed) {
 class Server {
   constructor (variant, folder) {
     this.output = ''
-    this.process = spawn(path.join(variant.java, 'bin/java'), [...(variant.script ? SCRIPT : ['-Xms4G', '-Xmx4G', '-XX:+UseG1GC']), ...(variant.flags ?? []), '-Dcom.mojang.eula.agree=true', '-jar', variant.jar, '--nogui'], { cwd: folder, env: { ...process.env, ...(variant.script ? { MALLOC_ARENA_MAX: '2' } : {}) } })
+    this.process = spawn(path.join(variant.java, 'bin/java'), [...(variant.only ?? (variant.script ? SCRIPT : ['-Xms4G', '-Xmx4G', '-XX:+UseG1GC'])), ...(variant.flags ?? []), '-Dcom.mojang.eula.agree=true', '-jar', variant.jar, '--nogui'], { cwd: folder, env: { ...process.env, ...(variant.script ? { MALLOC_ARENA_MAX: '2' } : {}) } })
     this.process.stdout.on('data', data => { this.output += data })
     this.process.stderr.on('data', data => { this.output += data })
     this.exited = new Promise(resolve => this.process.on('exit', resolve))
