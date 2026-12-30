@@ -54,6 +54,9 @@ final class Motion {
         Result result = Result.FINE;
 
         // ---- up and down ----
+        if (this.airTicks == 0 && !Double.isNaN(this.lastDy) && dy > Math.max(limits.jump, limits.step) + 0.05) {
+            result = Result.HIGH_JUMP;
+        }
         if (around.air) {
             this.airTicks++;
             if (this.airTicks >= 3 && !Double.isNaN(this.lastDy)) {
@@ -78,9 +81,6 @@ final class Motion {
             this.airTicks = 0;
             this.hover = 0;
             this.groundInAir = 0;
-            if (dy > Math.max(limits.jump, limits.step) + 0.05) {
-                result = Result.HIGH_JUMP;
-            }
         }
         this.lastDy = dy;
 

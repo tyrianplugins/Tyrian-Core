@@ -423,7 +423,8 @@ public class TyrianTestSuite {
             spoofing.move(0.1, speed, true, true);
             speed = (speed - 0.08) * 0.98;
         }
-        jumping.move(0, 0.9, false, false);
+        jumping.move(0, 0, true, false);
+        jumping.move(0, 0.9, false, true);
         assertTrue(hovering.found.contains("FLY"), "hover");
         assertTrue(gliding.found.contains("FLY"), "slow fall");
         assertTrue(fast.found.contains("SPEED"), "speed");

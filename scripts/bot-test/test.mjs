@@ -241,7 +241,7 @@ const cheat = async (seconds, action) => { let i = 0; everyTick = () => action(i
 const place = async text => { await command(`tp Mallory ${text}`); await sleep(1800) }
 const me = () => mallory.entity
 const caught = what => until(() => accused('Mallory').some(line => line.startsWith(what)), 3000)
-const report = () => accused('Mallory').join(' | ')
+const report = () => [...new Set(accused('Mallory').map(line => line.split(' ')[0]))].join(' ')
 
 for (let i = 0; i < 2; i++) {
   await place('60.5 -60 50.5')
@@ -272,12 +272,15 @@ const hitWith = async (yaw, bob, alice) => {
   await command(`tp Bob ${bob}`); await command(`tp Alice ${alice}`); await place(`60.5 -60 50.5 ${yaw} 0`)
   return [mallory.players.Bob.entity, mallory.players.Alice.entity]
 }
+await command('attribute Bob minecraft:knockback_resistance base set 1')
+let weakest = 20
+bob.on('health', () => { weakest = Math.min(weakest, bob.health) })
 let [target] = await hitWith(0, '60.5 -60 55.3', '80.5 -60 50.5')
-for (let i = 0; i < 4; i++) { await mallory.lookAt(target.position.offset(0, 1.5, 0), true); mallory.attack(target); await sleep(700); await command('tp Bob 60.5 -60 55.3') }
-check('BuDly: reach', await caught('reach'), report())
+for (let i = 0; i < 4; i++) { await mallory.lookAt(target.position.offset(0, 1.5, 0), true); mallory.attack(target); await sleep(700) }
+check('BuDly: reach', await caught('reach') && weakest < 20, `${weakest} ${report()}`)
 await mallory.look(0, 0, true);
 [target] = await hitWith(180, '60.5 -60 52.7', '80.5 -60 50.5')
-for (let i = 0; i < 4; i++) { mallory.attack(target); await sleep(700); await command('tp Bob 60.5 -60 52.7') }
+for (let i = 0; i < 4; i++) { mallory.attack(target); await sleep(700) }
 check('BuDly: aim', await caught('aim'), report())
 const both = await hitWith(0, '60 -60 52.5', '61 -60 52.5')
 await cheat(3, tick => { if (tick % 12 === 0) both.forEach(entity => mallory.attack(entity, false)) })
@@ -295,6 +298,7 @@ mallory.attack(target); await sleep(600)
 check('BuDly stop cancels hits', healthy === 20 && bob.health === 20, `${healthy} ${bob.health}`)
 await command('budly Mallory'); await command('budly alert')
 check('BuDly still leaves honest players alone', accused('Alice').length === 0 && accused('Bob').length === 0, `${accused('Alice')} ${accused('Bob')}`)
+await command('attribute Bob minecraft:knockback_resistance base set 0')
 everyTick = () => {}
 mallory.quit()
 await sleep(1000)
