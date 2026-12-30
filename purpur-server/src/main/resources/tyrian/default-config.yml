@@ -24,6 +24,43 @@ antibot:
     enabled: true
     timeout-seconds: 20
     allowed-commands: ["login", "l", "register", "reg", "captcha", "premium"]
+  # Chat of players in their first hour.
+  chat:
+    # Refuses the same text from three different new players within a minute.
+    enabled: true
+    # Links and server addresses only after this many minutes. 0 = at once
+    links-after-minutes: 10
+
+# BuDly, the anticheat. Results are in logs/tyrian-budly.log, see also /budly and /budly <player>
+budly:
+  enabled: true
+  # alert = tell staff and Discord. stop = also pull cheaters back and cancel their hits. kick = also kick them.
+  # Stay on alert until you have seen that it is right on your server.
+  action: "alert"
+  # Failures of one check before a kick. One is forgotten every 30 seconds.
+  kick-at: 12
+  max-clicks-per-second: 25.0
+  checks:
+    auto-clicker: true
+    fly: true
+    speed: true
+    high-jump: true
+    no-fall: true
+    timer: true
+    reach: true
+    aim: true
+    multi-hit: true
+    no-swing: true
+
+# Copies of all worlds. Files that did not change take no extra space.
+backups:
+  enabled: true
+  every-hours: 6
+  # The oldest ones are deleted.
+  keep: 8
+  # No backup if less than this would stay free on the disk.
+  keep-free-gb: 5
+  folder: "tyrian-backups"
 
 combat:
   # Worlds where the 1.8 combat below is active. Use ["*"] for all worlds.
@@ -305,6 +342,8 @@ messages:
   antibot-checking: "<yellow>Checking your connection, one moment..."
   antibot-passed: "<green>Check complete, have fun!"
   antibot-failed: "<red>The check failed.</red><newline><gray>Join again and move a little after joining."
+  antibot-links: "<red>New players cannot send links or server addresses yet."
+  budly-kick: "<red>BuDly</red><newline><gray>Your game sent something that is not possible without cheats."
   grief-stopped: "<red>Building is blocked for you at the moment"
   grief-new-player: "<red>You can use this in <minutes> minutes of playtime"
   death-location: "<gray>You died at <white><x> <y> <z></white> in <white><world>"

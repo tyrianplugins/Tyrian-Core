@@ -3,13 +3,18 @@ package com.tyrianplugins.tyrian.antibot;
 import com.tyrianplugins.tyrian.Messages;
 import com.tyrianplugins.tyrian.TyrianConfig;
 import com.tyrianplugins.tyrian.security.Alerts;
+import io.papermc.paper.network.ChannelInitializeListenerHolder;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import net.kyori.adventure.key.Key;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.event.EventHandler;
@@ -29,6 +34,19 @@ public final class JoinGate implements Listener {
     /** Faster than this is a script that reconnects at once. */
     private static final long REJOIN_MINIMUM = SECOND;
     private static final int MAX_TRACKED = 50_000;
+    /** An address with this many points is not even listened to for a while. */
+    private static final int BLOCK_AT = 10;
+    private static final long BLOCK_TIME = 10 * 60 * SECOND;
+    private static final int FAILED_CHECK = 5;
+    /** New players from one network during an attack, per minute. */
+    private static final int PER_NETWORK = 3;
+    private static final int FAILURES_FOR_ATTACK = 5;
+    private static final Key CHANNELS = Key.key("tyrian", "antibot");
+
+    private static final class Strikes {
+        private long since;
+        private int points;
+    }
 
     private record FirstJoin(long time, InetAddress address) {
     }
@@ -45,6 +63,11 @@ public final class JoinGate implements Listener {
     private final Map<UUID, FirstJoin> firstJoins = new HashMap<>();
     private final Map<InetAddress, Deque<Long>> perAddressJoins = new HashMap<>();
     private final Map<InetAddress, Long> pings = new HashMap<>();
+    private final Map<InetAddress, Strikes> strikes = new HashMap<>();
+    /** Also read by the network threads, before a connection costs anything. */
+    private final Map<InetAddress, Long> blocked = new ConcurrentHashMap<>();
+    private final Map<InetAddress, Deque<Long>> perNetwork = new HashMap<>();
+    private final Deque<Long> failures = new ArrayDeque<>();
     private final Deque<Long> newJoins = new ArrayDeque<>();
     private final Deque<Long> admitted = new ArrayDeque<>();
     private long attackSince;
@@ -54,6 +77,79 @@ public final class JoinGate implements Listener {
 
     public JoinGate(final MovementCheck movement) {
         this.movement = movement;
+        if (movement != null) {
+            movement.gate(this);
+        }
+    }
+
+    /** Connections from blocked addresses are closed before they send anything. */
+    public void listen() {
+        ChannelInitializeListenerHolder.addListener(CHANNELS, channel -> {
+            if (enabled && channel.remoteAddress() instanceof final InetSocketAddress remote && remote.getAddress() != null && this.isBlocked(remote.getAddress(), System.currentTimeMillis())) {
+                channel.close();
+            }
+        });
+    }
+
+    boolean isBlocked(final InetAddress address, final long now) {
+        final Long until = this.blocked.get(network(address, 64, 32));
+        return until != null && until > now;
+    }
+
+    private static boolean isShared(final InetAddress address) {
+        return address.isLoopbackAddress() || address.isSiteLocalAddress();
+    }
+
+    /** One home gets a whole /64 network of IPv6 addresses, so a single address says nothing there. */
+    static InetAddress network(final InetAddress address, final int bits6, final int bits4) {
+        final byte[] bytes = address.getAddress();
+        final int bits = bytes.length == 16 ? bits6 : bits4;
+        for (int i = bits / 8; i < bytes.length; i++) {
+            bytes[i] = 0;
+        }
+        try {
+            return InetAddress.getByAddress(bytes);
+        } catch (final UnknownHostException ex) {
+            return address;
+        }
+    }
+
+    private void strike(final InetAddress address, final int points, final long now) {
+        if (isShared(address)) {
+            return;
+        }
+        final InetAddress home = network(address, 64, 32);
+        bound(this.strikes);
+        final Strikes strike = this.strikes.computeIfAbsent(home, key -> new Strikes());
+        if (now - strike.since > BLOCK_TIME) {
+            strike.since = now;
+            strike.points = 0;
+        }
+        strike.points += points;
+        if (strike.points >= BLOCK_AT) {
+            this.strikes.remove(home);
+            bound(this.blocked);
+            this.blocked.put(home, now + BLOCK_TIME);
+        }
+    }
+
+    /** Somebody got in and then did not move like a real client. */
+    synchronized void failed(final InetAddress address, final long now) {
+        this.strike(address, FAILED_CHECK, now);
+        this.failures.addLast(now);
+        while (this.failures.peekFirst() < now - QUIET) {
+            this.failures.removeFirst();
+        }
+        if (this.failures.size() >= FAILURES_FOR_ATTACK && this.attackSince == 0) {
+            this.attackSince = now;
+            this.attackLastJoin = now;
+            this.refused = 0;
+            Alerts.send("Bot attack", this.failures.size() + " bots failed the movement check within a minute. Attack mode is on until it is quiet for a minute");
+        }
+    }
+
+    public synchronized boolean attacked() {
+        return this.attackSince != 0;
     }
 
     public static void reload() {
@@ -96,11 +192,15 @@ public final class JoinGate implements Listener {
     /** Returns the message to refuse with, or null to let the player in. */
     synchronized String check(final String name, final UUID id, final InetAddress address, final boolean known, final long now) {
         // Behind a proxy without IP forwarding everyone has the proxy's address, so limits per address would hit everyone.
-        final boolean shared = address.isLoopbackAddress() || address.isSiteLocalAddress();
+        final boolean shared = isShared(address);
+        if (!known && this.isBlocked(address, now)) {
+            return this.refuse("antibot-too-fast");
+        }
         if (perAddress > 0 && !shared) {
             bound(this.perAddressJoins);
-            final Deque<Long> joins = this.perAddressJoins.computeIfAbsent(address, key -> new ArrayDeque<>());
+            final Deque<Long> joins = this.perAddressJoins.computeIfAbsent(network(address, 64, 32), key -> new ArrayDeque<>());
             if (count(joins, now) > perAddress) {
+                this.strike(address, 2, now);
                 return this.refuse("antibot-too-fast");
             }
         }
@@ -122,6 +222,7 @@ public final class JoinGate implements Listener {
             if (result == NamePatterns.Result.NEWLY_BLOCKED) {
                 Alerts.send("Bot names", "Many names like " + name + " are joining. New players with such names are refused for 10 minutes");
             }
+            this.strike(address, 3, now);
             return this.refuse("antibot-name");
         }
 
@@ -134,10 +235,23 @@ public final class JoinGate implements Listener {
                 return this.refuse(attack ? "antibot-rejoin-refresh" : "antibot-rejoin");
             }
             if (now - first.time < REJOIN_MINIMUM) {
+                this.strike(address, 2, now);
                 return this.refuse("antibot-rejoin");
             }
             if (attack && this.pings.getOrDefault(address, 0L) < first.time) {
+                this.strike(address, 1, now);
                 return this.refuse("antibot-rejoin-refresh");
+            }
+        }
+        if (attack && !shared) {
+            bound(this.perNetwork);
+            final Deque<Long> joins = this.perNetwork.computeIfAbsent(network(address, 48, 24), key -> new ArrayDeque<>());
+            joins.addLast(now);
+            while (joins.peekFirst() < now - QUIET) {
+                joins.removeFirst();
+            }
+            if (joins.size() > PER_NETWORK) {
+                return this.refuse("antibot-busy");
             }
         }
         if (attack && count(this.admitted, now) > attackLimit) {
@@ -168,6 +282,7 @@ public final class JoinGate implements Listener {
 
     /** Once per second. */
     public synchronized void tick(final long now) {
+        this.blocked.values().removeIf(until -> until < now);
         if (this.attackSince != 0 && now > this.forcedUntil && now - this.attackLastJoin > QUIET) {
             this.end(now);
         }
@@ -178,6 +293,8 @@ public final class JoinGate implements Listener {
         this.attackSince = 0;
         this.forcedUntil = 0;
         this.newJoins.clear();
+        this.failures.clear();
+        this.perNetwork.clear();
     }
 
     public synchronized void force(final boolean on) {
@@ -197,6 +314,6 @@ public final class JoinGate implements Listener {
     }
 
     public synchronized String describe() {
-        return !enabled ? "off" : this.attackSince != 0 ? "attack mode, " + this.refused + " joins refused" : "on";
+        return !enabled ? "off" : this.attackSince != 0 ? "attack mode, " + this.refused + " joins refused, " + this.blocked.size() + " addresses blocked" : "on";
     }
 }

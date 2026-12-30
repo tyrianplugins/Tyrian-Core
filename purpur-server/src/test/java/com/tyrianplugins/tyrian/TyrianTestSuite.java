@@ -283,6 +283,250 @@ public class TyrianTestSuite {
         assertEquals(null, call("security.PluginScanner", "decode", types, "ThisIsJustANormalWord1"));
     }
 
+    // ---- BuDly ----
+
+    private static Object make(final String type) throws Exception {
+        final var constructor = Class.forName("com.tyrianplugins.tyrian." + type).getDeclaredConstructor();
+        constructor.setAccessible(true);
+        return constructor.newInstance();
+    }
+
+    private static Method method(final Object target, final String name) {
+        for (final Method method : target.getClass().getDeclaredMethods()) {
+            if (method.getName().equals(name)) {
+                method.setAccessible(true);
+                return method;
+            }
+        }
+        throw new AssertionError(name);
+    }
+
+    /** Clicks at these moments (milliseconds) and returns how often a machine was suspected. */
+    private static int suspected(final java.util.function.DoubleSupplier interval, final int clicks) throws Exception {
+        final Object detector = make("budly.Clicks");
+        final Method tick = method(detector, "tick");
+        double next = 1000;
+        int done = 0;
+        int suspected = 0;
+        for (int now = 0; done < clicks; now += 50) {
+            int count = 0;
+            while (next < now + 50) {
+                count++;
+                done++;
+                next += Math.max(20, interval.getAsDouble());
+            }
+            if (!tick.invoke(detector, count, 25.0).toString().equals("FINE")) {
+                suspected++;
+            }
+        }
+        return suspected;
+    }
+
+    @Test
+    void autoClickers() throws Exception {
+        final java.util.Random random = new java.util.Random(5);
+        for (final double interval : new double[]{50, 62.5, 71, 83.3, 100, 125, 150}) {
+            assertTrue(suspected(() -> interval, 1000) > 0, "a click every " + interval + " ms");
+            assertTrue(suspected(() -> interval + random.nextGaussian() * 2, 2000) > 0, "with a tiny jitter " + interval);
+        }
+        assertTrue(suspected(() -> 25, 200) > 0, "40 clicks per second");
+    }
+
+    @Test
+    void peopleClickUnevenly() throws Exception {
+        final java.util.Random random = new java.util.Random(7);
+        int wrong = 0;
+        for (int person = 0; person < 200; person++) {
+            final double speed = 65 + random.nextDouble() * 100;
+            final double uneven = 0.12 + random.nextDouble() * 0.15;
+            final double[] mood = {0};
+            wrong += suspected(() -> {
+                mood[0] = mood[0] * 0.95 + random.nextGaussian() * 0.02;
+                return speed * (1 + mood[0] + random.nextGaussian() * uneven);
+            }, 3000) > 0 ? 1 : 0;
+        }
+        assertEquals(0, wrong, "people of 200 who click for minutes");
+    }
+
+    @Test
+    void gameClock() throws Exception {
+        final Object normal = make("budly.GameClock");
+        final Object fast = make("budly.GameClock");
+        final Method tick = method(normal, "tick");
+        int caught = 0;
+        long time = 1_000_000_000L;
+        for (int i = 0; i < 2000; i++) {
+            // Every 200 ticks the connection hangs for 2 seconds, then everything arrives at once.
+            final long arrival = time + i * 50_000_000L;
+            final long hung = i % 200 < 40 ? time + (i / 200 * 200 + 40) * 50_000_000L : arrival;
+            assertEquals(false, tick.invoke(normal, hung));
+            caught += (boolean) tick.invoke(fast, time + i * 45_000_000L) ? 1 : 0;
+        }
+        assertTrue(caught >= 5, "ten percent too fast: " + caught);
+    }
+
+    private static final class Mover {
+        private final Object motion;
+        private final Method tick;
+        private final Class<?> around = Class.forName("com.tyrianplugins.tyrian.budly.Motion$Surroundings");
+        private final Object limits;
+        private final java.util.List<String> found = new java.util.ArrayList<>();
+
+        private Mover() throws Exception {
+            this.motion = make("budly.Motion");
+            this.tick = method(this.motion, "tick");
+            final var constructor = Class.forName("com.tyrianplugins.tyrian.budly.Motion$Limits").getDeclaredConstructors()[0];
+            constructor.setAccessible(true);
+            this.limits = constructor.newInstance(0.08, 0.42, 0.6, 0.13, 1);
+        }
+
+        private void move(final double horizontal, final double dy, final boolean ground, final boolean air) throws Exception {
+            final var constructor = this.around.getDeclaredConstructors()[0];
+            constructor.setAccessible(true);
+            final String result = this.tick.invoke(this.motion, horizontal, dy, ground, constructor.newInstance(air, false, false), this.limits).toString();
+            if (!result.equals("FINE")) {
+                this.found.add(result);
+            }
+        }
+    }
+
+    @Test
+    void movement() throws Exception {
+        final Mover honest = new Mover();
+        for (int jump = 0; jump < 50; jump++) { // sprint jumping
+            double speed = 0.42;
+            double height = 0;
+            for (int i = 0; i < 12; i++) {
+                final double dy = Math.max(speed, -height);
+                height += dy;
+                honest.move(i == 0 ? 0.5 : 0.36 - i * 0.004, dy, height == 0, height > 0.7);
+                speed = (speed - 0.08) * 0.98;
+            }
+        }
+        double fall = 0; // a long fall
+        for (int i = 0; i < 100; i++) {
+            honest.move(0.1, fall, false, true);
+            fall = (fall - 0.08) * 0.98;
+        }
+        assertEquals(java.util.List.of(), honest.found);
+
+        final Mover hovering = new Mover();
+        final Mover gliding = new Mover();
+        final Mover fast = new Mover();
+        final Mover spoofing = new Mover();
+        final Mover jumping = new Mover();
+        double speed = 0;
+        for (int i = 0; i < 40; i++) {
+            hovering.move(0.2, 0, false, true);
+            gliding.move(0.2, -0.05, false, true);
+            fast.move(0.6, 0, true, false);
+            spoofing.move(0.1, speed, true, true);
+            speed = (speed - 0.08) * 0.98;
+        }
+        jumping.move(0, 0.9, false, false);
+        assertTrue(hovering.found.contains("FLY"), "hover");
+        assertTrue(gliding.found.contains("FLY"), "slow fall");
+        assertTrue(fast.found.contains("SPEED"), "speed");
+        assertTrue(spoofing.found.contains("NO_FALL"), "no fall");
+        assertTrue(jumping.found.contains("HIGH_JUMP"), "high jump");
+    }
+
+    @Test
+    void aim() throws Exception {
+        final Class<?> d = double.class;
+        final Class<?>[] distance = {d, d, d, d, d, d, d, d};
+        assertEquals(2.7, (double) call("budly.Aim", "distance", distance, 0.0, 1.62, 0.0, 0.0, 0.0, 3.0, 0.6, 1.8), 1e-9);
+        final Class<?>[] angle = {d, d, d, float.class, float.class, d, d, d, d, d};
+        assertTrue((double) call("budly.Aim", "angle", angle, 0.0, 1.62, 0.0, 0f, 0f, 0.0, 0.0, 3.0, 0.6, 1.8) <= 0, "looks at it (south)");
+        assertTrue((double) call("budly.Aim", "angle", angle, 0.0, 1.62, 0.0, -90f, 0f, 3.0, 0.0, 0.0, 0.6, 1.8) <= 0, "looks at it (east)");
+        assertTrue((double) call("budly.Aim", "angle", angle, 0.0, 1.62, 0.0, 180f, 0f, 0.0, 0.0, 3.0, 0.6, 1.8) > 140, "looks away");
+    }
+
+    // ---- antibot ----
+
+    @Test
+    void arc() throws Exception {
+        final var constructor = Class.forName("com.tyrianplugins.tyrian.antibot.Arc").getDeclaredConstructor(double.class);
+        constructor.setAccessible(true);
+        for (double push = 0.22; push < 0.36; push += 0.01) {
+            assertTrue(answers(constructor.newInstance(push), push), "a real client, push " + push);
+            assertEquals(false, answers(constructor.newInstance(push), push > 0.29 ? push - 0.05 : push + 0.05), "a recorded answer to another push");
+        }
+    }
+
+    /** Only movements of more than a sixteenth of a block are reported, as on the server. */
+    private static boolean answers(final Object arc, final double push) throws Exception {
+        final Method move = method(arc, "move");
+        double speed = push;
+        double height = 0;
+        double reported = 0;
+        boolean passed = false;
+        for (int i = 0; i < 12; i++) {
+            height = Math.max(0, height + speed);
+            speed = (speed - 0.08) * 0.98;
+            if (Math.abs(height - reported) > 0.0625) {
+                passed |= (boolean) move.invoke(arc, reported, height);
+                reported = height;
+            }
+        }
+        return passed;
+    }
+
+    @Test
+    void linksAndRepeatedChat() throws Exception {
+        for (final String text : new String[]{"join https://x.example", "discord.gg/abc", "play.server.net now", "1.2.3.4", "best server (dot) com"}) {
+            assertEquals(true, call("antibot.SpamGuard", "isLink", new Class<?>[]{String.class}, text), text);
+        }
+        for (final String text : new String[]{"hello everyone", "i have 3.5 diamonds", "ok...then", "version 1.21.11?"}) {
+            assertEquals(false, call("antibot.SpamGuard", "isLink", new Class<?>[]{String.class}, text), text);
+        }
+        final Object guard = make("antibot.SpamGuard");
+        final Method together = method(guard, "together");
+        assertEquals(false, together.invoke(guard, new java.util.UUID(1, 1), "Buy cheap ranks here 12", 0L));
+        assertEquals(false, together.invoke(guard, new java.util.UUID(1, 1), "Buy cheap ranks here 13", 1L));
+        assertEquals(false, together.invoke(guard, new java.util.UUID(1, 2), "buy cheap ranks here!", 2L));
+        assertEquals(true, together.invoke(guard, new java.util.UUID(1, 3), "Buy cheap ranks here 99", 3L));
+        assertEquals(false, together.invoke(guard, new java.util.UUID(1, 4), "Buy cheap ranks here", 100_000L));
+    }
+
+    // ---- backups ----
+
+    @Test
+    void backups() throws Exception {
+        final java.nio.file.Path base = this.dir;
+        final var constructor = Class.forName("com.tyrianplugins.tyrian.backup.Snapshots").getDeclaredConstructor(java.nio.file.Path.class);
+        constructor.setAccessible(true);
+        final java.nio.file.Path root = base.resolve("tyrian-backups");
+        final Object snapshots = constructor.newInstance(root);
+        final Method create = method(snapshots, "create");
+        final Method names = method(snapshots, "names");
+        final var region = java.nio.file.Files.createDirectories(base.resolve("world/region")).resolve("r.0.0.mca");
+        final var level = base.resolve("world/level.dat");
+        java.nio.file.Files.writeString(region, "old chunks");
+        java.nio.file.Files.writeString(level, "same");
+        java.nio.file.Files.writeString(base.resolve("world/session.lock"), "x");
+        create.invoke(snapshots, base, java.util.List.of("world"), 0L);
+        final String first = (String) ((java.util.List<?>) names.invoke(snapshots)).getFirst();
+        Thread.sleep(1100);
+        java.nio.file.Files.writeString(region, "new chunks, more of them");
+        final Object result = create.invoke(snapshots, base, java.util.List.of("world"), 0L);
+        assertEquals(1, method(result, "copied").invoke(result), "only the changed file is copied");
+        assertEquals("old chunks", java.nio.file.Files.readString(root.resolve(first).resolve("world/region/r.0.0.mca")), "the older backup stays as it was");
+        assertEquals(2, ((java.util.List<?>) names.invoke(snapshots)).size());
+
+        java.nio.file.Files.writeString(base.resolve("world/broken.txt"), "griefed");
+        final var aside = (java.nio.file.Path) method(snapshots, "restore").invoke(snapshots, base, first);
+        assertEquals("old chunks", java.nio.file.Files.readString(region));
+        assertTrue(java.nio.file.Files.notExists(base.resolve("world/broken.txt")));
+        assertTrue(java.nio.file.Files.exists(aside.resolve("world/broken.txt")), "nothing is lost");
+        java.nio.file.Files.writeString(region, "changed after the restore"); // must not change the backup
+        assertEquals("old chunks", java.nio.file.Files.readString(root.resolve(first).resolve("world/region/r.0.0.mca")));
+
+        assertEquals(1, method(snapshots, "prune").invoke(snapshots, 1));
+        assertTrue(java.nio.file.Files.notExists(root.resolve(first)));
+        assertEquals(1, ((java.util.List<?>) names.invoke(snapshots)).size());
+    }
+
     @Test
     void wildcardGrants() throws Exception {
         final Method grants = OpGuard.class.getDeclaredMethod("grantsEverything", String.class, String.class);

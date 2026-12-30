@@ -144,11 +144,12 @@ jobs:
           # One operator from before the update has to survive it.
           echo '[{"uuid":"00000000-0000-0009-0000-000000000009","name":"OldAdmin","level":4,"bypassesPlayerLimit":false}]' > ops.json
 
+          trap '' PIPE
           # boot <log> <command>...
           boot() {
             local log=$1; shift
             rm -f console && mkfifo console
-            timeout 420 java -Xmx2G -Dcom.mojang.eula.agree=true -jar ../out/*.jar --nogui < console > "$log" 2>&1 &
+            timeout 900 java -Xmx2G -Dcom.mojang.eula.agree=true -jar ../out/*.jar --nogui < console > "$log" 2>&1 &
             local server=$!
             exec 3> console
             for i in $(seq 1 180); do
@@ -157,11 +158,11 @@ jobs:
               sleep 2
             done
             if [ "${BOTS:-}" = yes ]; then
-              timeout 300 node ../scripts/bot-test/test.mjs console "$log" || echo failed > bots-failed
+              timeout 700 node ../scripts/bot-test/test.mjs console "$log" || echo failed > bots-failed
             fi
-            for command in "$@"; do echo "$command" >&3; sleep 2; done
+            for command in "$@"; do echo "$command" >&3 || true; sleep 2; done
             sleep 6
-            echo stop >&3
+            echo stop >&3 || true
             exec 3>&-
             wait $server || true
             cat "$log"
@@ -232,6 +233,18 @@ jobs:
           # server.properties was written by hand above, so its two values are not defaults.
           grep -q '^.*16 settings changed' server4.log
           cmp spigot.before spigot.yml
+
+          # A backup with a gold block, then a diamond block, then back to gold.
+          boot server5.log 'forceload add 100 100' 'setblock 100 -60 100 gold_block' 'tyrian backup now' version version version version \
+            'setblock 100 -60 100 diamond_block' 'tyrian backup now' version version version version 'tyrian backup list' version
+          test "$(ls -d tyrian-backups/2* | wc -l)" -eq 2
+          FIRST=$(ls tyrian-backups | head -n 1)
+          boot server6.log 'execute if block 100 -60 100 diamond_block' version "tyrian backup restore $FIRST"
+          grep -q 'Test passed' server6.log
+          boot server7.log 'execute if block 100 -60 100 gold_block' version
+          grep -q "Restored $FIRST" server7.log
+          grep -q 'Test passed' server7.log
+          ls -d tyrian-backups/replaced-*/world
 
       - name: Unit tests
         run: bash ./gradlew :purpur-server:test --tests 'com.tyrianplugins.tyrian.TyrianTestSuite' --stacktrace

@@ -3,6 +3,8 @@ package com.tyrianplugins.tyrian.security;
 import com.mojang.logging.LogUtils;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.io.UncheckedIOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -97,6 +99,7 @@ public final class PluginScanner {
 
     /** Hook in PluginInitializerManager#load, before jars are opened. Must never stop the server from starting. */
     public static void beforePluginLoad(final Path plugins, final Path updates) {
+        com.tyrianplugins.tyrian.backup.Backups.restoreIfWanted();
         try {
             pluginDirectory = plugins;
             Alerts.reload();
@@ -136,9 +139,28 @@ public final class PluginScanner {
         final Set<String> blocked = track ? blockedHashes(directory) : Set.of();
         final int rules = 31 * RULES + MalwareList.fingerprint();
         final long start = System.nanoTime();
+        // Reading and scanning takes the time, so use all cores for it. The decisions below stay in order.
+        final Map<Path, String> hashes = new ConcurrentHashMap<>();
+        final Map<Path, Verdict> verdicts = new ConcurrentHashMap<>();
+        try {
+            jars.parallelStream().forEach(jar -> {
+                try {
+                    final String hash = sha256(jar);
+                    hashes.put(jar, hash);
+                    final Cached old = before.get(jar.getFileName().toString());
+                    if (!blocked.contains(hash) && (old == null || !old.hash.equals(hash) || old.rules != rules)) {
+                        verdicts.put(jar, scan(jar, hash));
+                    }
+                } catch (final IOException ex) {
+                    throw new UncheckedIOException(ex);
+                }
+            });
+        } catch (final UncheckedIOException ex) {
+            throw ex.getCause();
+        }
         for (final Path jar : jars) {
             final String name = jar.getFileName().toString();
-            final String hash = sha256(jar);
+            final String hash = hashes.get(jar);
             if (blocked.contains(hash)) {
                 moveToQuarantine(directory, jar);
                 Alerts.send("Blocked plugin", name + " was contained earlier and is not loaded. If that was a mistake: tyrian plugin restore <plugin>");
@@ -153,7 +175,7 @@ public final class PluginScanner {
                 continue;
             }
 
-            final Verdict verdict = scan(jar, hash);
+            final Verdict verdict = verdicts.get(jar);
             scanned.put(name, verdict);
             if (verdict.malware != null && TyrianConfig.bool("security.plugin-scanner.quarantine-known-malware")) {
                 final Path target = moveToQuarantine(directory, jar);

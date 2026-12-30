@@ -16,6 +16,7 @@ import com.tyrianplugins.tyrian.perf.LagReport;
 import com.tyrianplugins.tyrian.perf.LoadGovernor;
 import com.tyrianplugins.tyrian.perf.Memory;
 import com.tyrianplugins.tyrian.perf.Optimizer;
+import com.tyrianplugins.tyrian.backup.Backups;
 import com.tyrianplugins.tyrian.security.Alerts;
 import com.tyrianplugins.tyrian.security.ApprovedOperators;
 import com.tyrianplugins.tyrian.security.Containment;
@@ -54,7 +55,7 @@ public final class TyrianCommand extends Command {
     }
 
     public TyrianCommand() {
-        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | combat | kb | op | plugin | firewall | lag | rollback | antibot | memory | optimize | testalert>", List.of());
+        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | combat | kb | op | plugin | backup | firewall | lag | rollback | antibot | memory | optimize | testalert>", List.of());
         for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.rollback", "tyrian.staff", "tyrian.grief.bypass", "tyrian.combat.bypass", "tyrian.dupe.bypass")) {
             if (Bukkit.getPluginManager().getPermission(name) == null) {
                 Bukkit.getPluginManager().addPermission(new Permission(name, name.equals("tyrian.combat.bypass") || name.equals("tyrian.dupe.bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
@@ -80,6 +81,7 @@ public final class TyrianCommand extends Command {
                     : Component.text("No valid Discord webhook is set, so this only went to the console and online staff.", NamedTextColor.YELLOW));
             }
             case "plugin" -> this.plugin(sender, args);
+            case "backup" -> this.backup(sender, args);
             case "firewall" -> this.firewall(sender, args);
             case "antibot" -> {
                 if (args.length == 2 && (args[1].equalsIgnoreCase("on") || args[1].equalsIgnoreCase("off"))) {
@@ -109,6 +111,47 @@ public final class TyrianCommand extends Command {
         line(sender, "Op approval", ApprovedOperators.active() ? "on, " + ApprovedOperators.list().size() + " approved" : "off");
         line(sender, "Antibot", Tyrian.joinGate().describe());
         line(sender, "Plugin scanner", TyrianConfig.bool("security.plugin-scanner.enabled") ? "on" : "off");
+    }
+
+    private void backup(final CommandSender sender, final String[] args) {
+        final String action = args.length < 2 ? "" : args[1].toLowerCase(Locale.ROOT);
+        try {
+            switch (action) {
+                case "now" -> {
+                    sender.sendMessage(Component.text(Tyrian.backups().create(text -> sender.sendMessage(Component.text(text, NamedTextColor.GREEN)))
+                        ? "Backup started" : "A backup is already running", NamedTextColor.GRAY));
+                }
+                case "list" -> {
+                    final List<String> names = Backups.names();
+                    sender.sendMessage(Component.text(names.isEmpty() ? "There are no backups yet" : "Backups, oldest first: " + String.join(", ", names), NamedTextColor.GRAY));
+                }
+                case "restore" -> {
+                    if (args.length < 3) {
+                        sender.sendMessage(Component.text("Usage: tyrian backup restore <name | latest>", NamedTextColor.RED));
+                        return;
+                    }
+                    if (this.notConsole(sender, "restore a world backup")) {
+                        return;
+                    }
+                    final List<String> names = Backups.names();
+                    final String name = args[2].equalsIgnoreCase("latest") && !names.isEmpty() ? names.getLast() : args[2];
+                    if (!names.contains(name)) {
+                        sender.sendMessage(Component.text("There is no backup " + name + ". See: tyrian backup list", NamedTextColor.RED));
+                        return;
+                    }
+                    if (Backups.isRunning()) {
+                        sender.sendMessage(Component.text("Wait until the running backup is done", NamedTextColor.RED));
+                        return;
+                    }
+                    Backups.requestRestore(name);
+                    sender.sendMessage(Component.text("The server stops now. Backup " + name + " is put back on the next start, the current worlds are kept in the backup folder", NamedTextColor.GREEN));
+                    Bukkit.getScheduler().runTaskLater(com.tyrianplugins.tyrian.TyrianPlugin.INSTANCE, Bukkit::shutdown, 40L);
+                }
+                default -> sender.sendMessage(Component.text("Usage: /tyrian backup <now | list | restore <name | latest>>", NamedTextColor.RED));
+            }
+        } catch (final java.io.IOException ex) {
+            sender.sendMessage(Component.text("That did not work: " + ex.getMessage(), NamedTextColor.RED));
+        }
     }
 
     private void plugin(final CommandSender sender, final String[] args) {
@@ -364,7 +407,7 @@ public final class TyrianCommand extends Command {
         final Stream<String> options = switch (args.length) {
             case 1 -> Stream.of("status", "reload", "combat", "kb", "op", "plugin", "firewall", "lag", "rollback", "antibot", "memory", "optimize", "testalert");
             case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("on", "off", "reset"))
-                : args[0].equalsIgnoreCase("plugin") ? Stream.of("list", "info", "restore") : args[0].equalsIgnoreCase("firewall") ? Stream.of("allow", "block", "lock") : args[0].equalsIgnoreCase("optimize") ? Stream.of("apply", "undo") : args[0].equalsIgnoreCase("antibot") || args[0].equalsIgnoreCase("combat") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
+                : args[0].equalsIgnoreCase("plugin") ? Stream.of("list", "info", "restore") : args[0].equalsIgnoreCase("backup") ? Stream.of("now", "list", "restore") : args[0].equalsIgnoreCase("firewall") ? Stream.of("allow", "block", "lock") : args[0].equalsIgnoreCase("optimize") ? Stream.of("apply", "undo") : args[0].equalsIgnoreCase("antibot") || args[0].equalsIgnoreCase("combat") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
             case 3 -> args[0].equalsIgnoreCase("plugin") && args[1].equalsIgnoreCase("info") || args[0].equalsIgnoreCase("firewall")
                 ? java.util.Arrays.stream(Bukkit.getPluginManager().getPlugins()).map(org.bukkit.plugin.Plugin::getName) : Stream.empty();
             default -> Stream.empty();

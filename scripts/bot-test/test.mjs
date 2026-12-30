@@ -208,6 +208,102 @@ const staff = fs.readFileSync('logs/tyrian-staff.log', 'utf8')
 check('staff log', staff.includes('Alice: /time query gametime') && !staff.includes('secret123') && !staff.includes('Bob: '))
 await command('tyrian op revoke Alice')
 
+// ---- BuDly: honest players ----
+const accused = name => fs.readFileSync(log, 'utf8').split('\n').filter(line => line.includes(`BuDly: ${name} failed`)).map(line => line.replace(/.*failed /, '').slice(0, 60))
+await command('fill 40 -61 40 140 -61 80 minecraft:stone'); await command('fill 48 -60 60 50 -60 62 minecraft:stone'); await command('fill 60 -60 64 90 -60 64 minecraft:stone_slab')
+await command('tp Alice 42.5 -60 45.5 -90 0'); await command('tp Bob 42.5 -60 55.5 -90 0'); await sleep(1500)
+await alice.look(-Math.PI / 2, 0, true); await bob.look(-Math.PI / 2, 0, true)
+for (const bot of [alice, bob]) for (const key of ['forward', 'sprint', 'jump']) bot.setControlState(key, true)
+await sleep(9000)
+for (const bot of [alice, bob]) bot.clearControlStates()
+const travelled = alice.entity.position.x - 42.5
+await command('effect give Alice minecraft:speed 20 1 true'); await alice.look(Math.PI / 2, 0, true)
+for (const key of ['forward', 'sprint', 'jump']) alice.setControlState(key, true)
+await sleep(7000); alice.clearControlStates()
+await command('tp Bob 45.5 -30 45.5'); await sleep(3500) // a long fall
+await command('effect give Bob minecraft:instant_health 1 5')
+for (let i = 0; i < 160; i++) { // uneven clicks, about eight per second
+  bob.swingArm()
+  await sleep(Math.max(30, 125 + 32 * Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random())))
+}
+check('BuDly leaves honest players alone', travelled > 30 && accused('Alice').length === 0 && accused('Bob').length === 0, `ran ${travelled.toFixed(0)} blocks ${accused('Alice')} ${accused('Bob')}`)
+
+// ---- BuDly: a cheater ----
+const mallory = await player('Mallory')
+mallory.physicsEnabled = false
+let everyTick = () => {}
+const write = mallory._client.write
+mallory._client.write = function (name, data) {
+  if (name === 'tick_end') everyTick()
+  return write.call(this, name, data)
+}
+const cheat = async (seconds, action) => { let i = 0; everyTick = () => action(i++); await sleep(seconds * 1000); everyTick = () => {} }
+const place = async text => { await command(`tp Mallory ${text}`); await sleep(1800) }
+const me = () => mallory.entity
+const caught = what => until(() => accused('Mallory').some(line => line.startsWith(what)), 3000)
+const report = () => accused('Mallory').join(' | ')
+
+for (let i = 0; i < 2; i++) {
+  await place('60.5 -60 50.5')
+  await cheat(2.5, tick => { me().onGround = false; me().position = me().position.offset(0, tick < 10 ? 0.3 : 0, 0) })
+}
+check('BuDly: fly', await caught('fly'), report())
+await place('60.5 -60 50.5')
+await cheat(5, tick => { me().onGround = true; me().position = me().position.offset(tick % 100 < 50 ? 0.7 : -0.7, 0, 0) })
+check('BuDly: speed', await caught('speed'), report())
+await place('60.5 -60 50.5')
+await cheat(4, tick => { me().position = me().position.offset(0, tick % 20 === 0 ? 1 : tick % 20 === 1 ? -1 : 0, 0) })
+check('BuDly: high jump', await caught('high-jump'), report())
+for (let i = 0; i < 2; i++) {
+  await place('60.5 -20 50.5')
+  let speed = 0
+  await cheat(1.6, () => { speed = (speed - 0.08) * 0.98; me().onGround = true; me().position = me().position.offset(0, me().position.y + speed > -60 ? speed : 0, 0) })
+}
+check('BuDly: no fall', await caught('no-fall'), report())
+await place('60.5 -60 50.5')
+await cheat(18, () => write.call(mallory._client, 'tick_end', {}))
+check('BuDly: timer', await caught('timer'), report())
+await sleep(1000)
+await cheat(20, () => mallory.swingArm())
+check('BuDly: auto clicker', await caught('auto-clicker'), report())
+
+const hitWith = async (yaw, bob, alice) => {
+  await command('effect give Bob minecraft:instant_health 1 5'); await command('effect give Alice minecraft:instant_health 1 5')
+  await command(`tp Bob ${bob}`); await command(`tp Alice ${alice}`); await place(`60.5 -60 50.5 ${yaw} 0`)
+  return [mallory.players.Bob.entity, mallory.players.Alice.entity]
+}
+let [target] = await hitWith(0, '60.5 -60 55.3', '80.5 -60 50.5')
+for (let i = 0; i < 4; i++) { await mallory.lookAt(target.position.offset(0, 1.5, 0), true); mallory.attack(target); await sleep(700); await command('tp Bob 60.5 -60 55.3') }
+check('BuDly: reach', await caught('reach'), report())
+await mallory.look(0, 0, true);
+[target] = await hitWith(180, '60.5 -60 52.7', '80.5 -60 50.5')
+for (let i = 0; i < 4; i++) { mallory.attack(target); await sleep(700); await command('tp Bob 60.5 -60 52.7') }
+check('BuDly: aim', await caught('aim'), report())
+const both = await hitWith(0, '60 -60 52.5', '61 -60 52.5')
+await cheat(3, tick => { if (tick % 12 === 0) both.forEach(entity => mallory.attack(entity, false)) })
+check('BuDly: multi hit', await caught('multi-hit'), report())
+check('BuDly: no swing', await caught('no-swing'), report())
+
+await command('budly stop')
+await command('effect give Bob minecraft:instant_health 1 5');
+[target] = await hitWith(0, '60.5 -60 55.3', '80.5 -60 50.5')
+for (let i = 0; i < 6; i++) { await mallory.lookAt(target.position.offset(0, 1.5, 0), true); mallory.attack(target); await sleep(600) }
+await until(() => bob.health === 20, 100)
+await command('effect give Bob minecraft:instant_health 1 5'); await sleep(500)
+const healthy = bob.health
+mallory.attack(target); await sleep(600)
+check('BuDly stop cancels hits', healthy === 20 && bob.health === 20, `${healthy} ${bob.health}`)
+await command('budly Mallory'); await command('budly alert')
+check('BuDly still leaves honest players alone', accused('Alice').length === 0 && accused('Bob').length === 0, `${accused('Alice')} ${accused('Bob')}`)
+everyTick = () => {}
+mallory.quit()
+await sleep(1000)
+
+// ---- chat of new players ----
+await until(() => alice.entity && bob.entity, 1000)
+alice.chat('come to play.example.com'); await sleep(500)
+check('new players cannot advertise', await until(() => alice.texts.some(text => /cannot send links/.test(text)), 3000) && !logged('<Alice> come to'), alice.texts.slice(-2).join(' | '))
+
 // ---- languages ----
 await command('kill Bob'); await command('kill Alice')
 check('Hungarian text', await until(() => bob.texts.some(text => text.startsWith('Itt haltál meg')), 3000), bob.texts.slice(-2).join(' | '))

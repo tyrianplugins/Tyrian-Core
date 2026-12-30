@@ -3,6 +3,10 @@ package com.tyrianplugins.tyrian;
 import com.mojang.logging.LogUtils;
 import com.tyrianplugins.tyrian.antibot.JoinGate;
 import com.tyrianplugins.tyrian.antibot.MovementCheck;
+import com.tyrianplugins.tyrian.antibot.SpamGuard;
+import com.tyrianplugins.tyrian.backup.Backups;
+import com.tyrianplugins.tyrian.budly.BuDly;
+import com.tyrianplugins.tyrian.budly.BuDlyCommand;
 import com.tyrianplugins.tyrian.combat.CombatListener;
 import com.tyrianplugins.tyrian.combat.LegacyCombat;
 import com.tyrianplugins.tyrian.command.TyrianCommand;
@@ -41,6 +45,8 @@ public final class Tyrian {
     private static BlockLog blockLog;
     private static MovementCheck movementCheck;
     private static JoinGate joinGate;
+    private static BuDly budly;
+    private static Backups backups;
 
     private Tyrian() {
     }
@@ -64,6 +70,8 @@ public final class Tyrian {
             blockLog.loadFiles();
             movementCheck = new MovementCheck();
             joinGate = new JoinGate(movementCheck);
+            joinGate.listen();
+            backups = new Backups();
         }
         final PluginManager plugins = Bukkit.getPluginManager();
         plugins.registerEvents(new CombatListener(), TyrianPlugin.INSTANCE);
@@ -72,6 +80,13 @@ public final class Tyrian {
         plugins.registerEvents(new QolListener(), TyrianPlugin.INSTANCE);
         plugins.registerEvents(joinGate, TyrianPlugin.INSTANCE);
         plugins.registerEvents(movementCheck, TyrianPlugin.INSTANCE);
+        plugins.registerEvents(new SpamGuard(), TyrianPlugin.INSTANCE);
+        budly = new BuDly();
+        budly.start();
+        Bukkit.getServer().getCommandMap().register("tyrian", new BuDlyCommand(budly));
+        plugins.registerEvents(budly, TyrianPlugin.INSTANCE);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, budly, 1L, 1L);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, backups, 1200L, 1200L);
         plugins.registerEvents(new GriefGuard(blockLog), TyrianPlugin.INSTANCE);
         if (fpsMode != null) {
             fpsMode.showAll();
@@ -130,6 +145,8 @@ public final class Tyrian {
         Messages.reload();
         JoinGate.reload();
         MovementCheck.reload();
+        SpamGuard.reload();
+        BuDly.reload();
         Alerts.reload();
         Containment.reload();
         Firewall.reload();
@@ -153,7 +170,13 @@ public final class Tyrian {
             movementCheck.save(true);
             STAFF_LOG.flush(true);
             Firewall.save(true);
+            budly.flush(true);
+            backups.stop();
         }
+    }
+
+    public static Backups backups() {
+        return backups;
     }
 
     public static JoinGate joinGate() {

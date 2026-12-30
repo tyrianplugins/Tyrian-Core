@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -36,14 +37,15 @@ import org.bukkit.util.Vector;
 import org.slf4j.Logger;
 
 /**
- * Gives new players a tiny push upwards. A real client answers with a small arc: up, then down again.
+ * Gives new players a tiny push upwards. A real client answers with an arc that fits its strength.
  * Simple bots do not calculate movement at all. Until the arc arrives, the player can only look and walk.
  */
 public final class MovementCheck implements Listener, Runnable {
 
     private static final Logger LOGGER = LogUtils.getClassLogger();
     private static final Path FILE = Path.of(".tyrian-antibot-pending");
-    private static final double PUSH = 0.25;
+    private static final double SMALLEST_PUSH = 0.22;
+    private static final double LARGEST_PUSH = 0.36;
     private static final int TICKS_PER_RUN = 5;
     private static final int TICKS_PER_TRY = 40;
 
@@ -58,6 +60,10 @@ public final class MovementCheck implements Listener, Runnable {
         private boolean rose;
         private double walked;
         private float turned;
+        private Arc arc;
+        private int arcs;
+        /** The push cannot work here, or a login plugin holds the player in place. */
+        private boolean loose;
     }
 
     /** Players being checked right now. The keys are also read by the chat thread. */
@@ -65,6 +71,7 @@ public final class MovementCheck implements Listener, Runnable {
     /** Everyone who joined but never passed. They do not count as known on their next join. */
     private final Set<UUID> pending = ConcurrentHashMap.newKeySet();
     private volatile boolean changed;
+    private JoinGate gate;
 
     public static void reload() {
         enabled = TyrianConfig.bool("antibot.enabled") && TyrianConfig.bool("antibot.movement-check.enabled");
@@ -82,6 +89,10 @@ public final class MovementCheck implements Listener, Runnable {
                 LOGGER.warn("Could not read {}", FILE, ex);
             }
         }
+    }
+
+    void gate(final JoinGate joinGate) {
+        this.gate = joinGate;
     }
 
     boolean isPending(final UUID id) {
@@ -122,6 +133,9 @@ public final class MovementCheck implements Listener, Runnable {
             if (check.ticks > timeoutTicks) {
                 this.checks.remove(entry.getKey());
                 LOGGER.info("[AntiBot] {} did not move like a real client", player.getName());
+                if (player.getAddress() != null) {
+                    this.gate.failed(player.getAddress().getAddress(), System.currentTimeMillis());
+                }
                 player.kick(Messages.get(player, "antibot-failed"));
                 continue;
             }
@@ -132,7 +146,10 @@ public final class MovementCheck implements Listener, Runnable {
                 check.startY = player.getLocation().getY();
                 check.highest = check.startY;
                 check.rose = false;
-                player.setVelocity(new Vector(0, PUSH, 0));
+                check.loose |= pushIsUseless(player);
+                final double push = ThreadLocalRandom.current().nextDouble(SMALLEST_PUSH, LARGEST_PUSH);
+                check.arc = new Arc(push);
+                player.setVelocity(new Vector(0, push, 0));
             }
         }
     }
@@ -147,25 +164,56 @@ public final class MovementCheck implements Listener, Runnable {
         if (check == null) {
             return;
         }
+        final Player player = event.getPlayer();
         final Location from = event.getFrom();
         final Location to = event.getTo();
+        if (check.arc != null && check.arc.move(from.getY(), to.getY())) {
+            check.arc = null;
+            if (++check.arcs >= (this.gate.attacked() ? 2 : 1)) {
+                this.pass(player);
+                return;
+            }
+        }
+        if (!check.loose) {
+            return;
+        }
+        // Without the arc, any small jump counts, and so does walking and looking around.
         if (!Double.isNaN(check.startY)) {
             check.highest = Math.max(check.highest, to.getY());
             check.rose |= to.getY() - check.startY >= 0.1;
             if (check.rose && to.getY() <= check.highest - 0.05) {
-                this.pass(event.getPlayer());
+                this.pass(player);
                 return;
             }
         }
-        // In water, on ladders or under a low ceiling the push does nothing. Walking and looking around counts as well.
         check.walked += Math.hypot(to.getX() - from.getX(), to.getZ() - from.getZ());
         check.turned += Math.abs(to.getYaw() - from.getYaw()) + Math.abs(to.getPitch() - from.getPitch());
         if (check.walked > 3 && check.turned > 45) {
-            this.pass(event.getPlayer());
+            this.pass(player);
         }
     }
 
+    /** Login plugins cancel all movement until the player typed the password, which breaks the arc. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onHeld(final PlayerMoveEvent event) {
+        final Check check = event.isCancelled() ? this.checks.get(event.getPlayer().getUniqueId()) : null;
+        if (check != null) {
+            check.loose = true;
+        }
+    }
+
+    /** In water, on ladders, under a low ceiling and for Bedrock players. */
+    private static boolean pushIsUseless(final Player player) {
+        final Location location = player.getLocation();
+        return player.getUniqueId().getMostSignificantBits() == 0 || String.valueOf(player.getClientBrandName()).toLowerCase(Locale.ROOT).contains("geyser")
+            || player.isInsideVehicle() || !location.getBlock().getType().isAir() && !location.getBlock().getType().isOccluding()
+            || !location.clone().add(0, 2, 0).getBlock().isPassable() || !location.clone().add(0, 2.6, 0).getBlock().isPassable();
+    }
+
     private void pass(final Player player) {
+        if (player.getClientBrandName() == null) {
+            return; // every real client says what it is, long before this
+        }
         this.checks.remove(player.getUniqueId());
         this.changed |= this.pending.remove(player.getUniqueId());
         player.sendActionBar(Messages.get(player, "antibot-passed"));
