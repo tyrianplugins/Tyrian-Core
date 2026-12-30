@@ -1,8 +1,9 @@
 name: Benchmark
-# Runs by hand, or when the benchmark itself changes. Shared runners are noisy: small differences mean nothing.
+# Runs by hand, or when the benchmark changes on a work branch. Shared runners are noisy: small differences mean nothing.
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [main]
     paths: ['scripts/benchmark/**']
 
 permissions:
@@ -13,14 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: |
             25
             21
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Build
         run: |
           git config --global user.email "no-reply@github.com" && git config --global user.name "Github Actions"

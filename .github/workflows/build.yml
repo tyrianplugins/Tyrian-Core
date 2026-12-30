@@ -14,7 +14,7 @@ jobs:
     env:
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       # Every change to the core has to be written down, because the release text is made from it.
@@ -29,11 +29,11 @@ jobs:
             echo "::error::The core changed since $TAG. Add a new section at the top of CHANGELOG.md."
             exit 1
           fi
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Configure Git
         run: git config --global user.email "no-reply@github.com" && git config --global user.name "Github Actions"
       - name: Apply patches
@@ -50,6 +50,8 @@ jobs:
       - name: Boot test
         run: |
           mkdir -p boot/plugins && cd boot
+          (cp ../out/*.jar ../scripts/start.sh . && JAVA=echo ./start.sh 2 | grep -- '-Xmx2G.*tyrian-.*jar --nogui')
+          rm -f tyrian-*.jar
           printf 'online-mode=false\nlevel-type=minecraft\\:flat\nview-distance=3\nsimulation-distance=3\nserver-ip=127.0.0.1\nspawn-protection=0\n' > server.properties
           # A tiny backdoor that tries every way to get operator. The op guard has to stop all of them.
           java -Dpaperclip.patchonly=true -jar ../out/*.jar
@@ -210,7 +212,7 @@ jobs:
       - name: Unit tests
         run: bash ./gradlew :purpur-server:test --tests 'com.tyrianplugins.tyrian.TyrianTestSuite' --stacktrace
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
           name: tyrian-1.21.11-${{ github.run_number }}
@@ -231,7 +233,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       BUILD: ${{ github.run_number }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       # Changes to texts or images alone do not need a new jar.
@@ -245,7 +247,7 @@ jobs:
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: steps.new.outputs.publish == 'true'
         with:
           name: tyrian-1.21.11-${{ github.run_number }}

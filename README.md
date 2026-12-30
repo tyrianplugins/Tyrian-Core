@@ -19,6 +19,8 @@ You need Java 21. Put the jar from the latest release into your server folder an
 java -Xms4G -Xmx4G -jar tyrian-1.21.11-BUILD.jar --nogui
 ```
 
+Better: use [start.sh](scripts/start.sh) or [start.bat](scripts/start.bat), which set suitable Java options.
+
 Coming from Paper or Purpur, make a backup and replace the jar. Worlds, plugins and configs are kept.
 
 ## Build
@@ -38,8 +40,10 @@ To build locally: JDK 21, then `./gradlew applyAllPatches`, then `./gradlew crea
 | | Rod, snowball and egg knockback; no ender pearl cooldown | on |
 | | 1.8 Strength potions | off |
 | Performance | Idle mobs reuse line-of-sight results | every 3 ticks |
-| | Idle mobs far from players tick half as often under load | on |
-| | Load governor: lowers simulation distance and mob caps above 42 ms per tick, restores them later | on |
+| | Idle mobs from 16 blocks on tick less often under load | on |
+| | `/fps`: every player can make his own game draw less | on |
+| | `/tyrian optimize`: faster settings for Spigot and Paper, with undo | by command |
+| | Load governor: lowers simulation distance and mob caps above 42 ms per tick or when the memory is nearly full, restores them later | on |
 | Security | Plugin firewall: logs every host a plugin contacts, blocks known malware | log |
 | | Players' IP addresses are hidden from plugins that do not need them | on |
 | | Plugins cannot look up the server's own IP or start programs | on |
@@ -68,6 +72,9 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian reload` | Reloads `tyrian.yml` |
 | `/tyrian firewall [plugin]` | Which plugin contacted which host |
 | `/tyrian antibot [on \| off]` | State of the antibot, or switch attack mode by hand |
+| `/fps <off \| medium \| max>` | For every player: more FPS |
+| `/tyrian optimize [apply \| undo]` | Faster server settings |
+| `/tyrian memory` | Memory use and advice |
 | `/tyrian lag` | The most crowded chunks |
 | `/tyrian rollback <player> <minutes> [preview]` | Undoes a player's block changes |
 | `tyrian plugin restore <plugin>` | Puts a contained plugin back, **console only** |
@@ -79,6 +86,22 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian kb reset` | Back to 1.8 values |
 
 `tyrian.command`, `tyrian.alerts`, `tyrian.rollback` and `tyrian.grief.bypass` (operators), `tyrian.combat.bypass` (nobody).
+
+## Performance
+
+| Server | Tick time | Memory in use | Chunks a player's game draws |
+|---|---|---|---|
+| Purpur | 27.5 ms | 627 MB | 473 |
+| **Tyrian, default settings** | **22.6 ms (-18%)** | 631 MB | 473 |
+| Tyrian, idle mobs always slowed | 19.4 ms (-29%) | 620 MB | 473 |
+| Tyrian + `/tyrian optimize` | 23.8 ms (-13%) | 598 MB (-5%) | 329 (-30%) |
+| Tyrian + optimize, Java 25 | 23.3 ms (-15%) | **553 MB (-12%)** | 329 (-30%) |
+
+Measured with [this benchmark](scripts/benchmark/bench.mjs): four players, 1200 mobs, the same world, one minute average on a shared GitHub machine. Differences of about one millisecond are noise.
+
+- **More speed:** set `performance.idle-mobs.only-under-load: false`. Idle mobs further than 16 blocks away then always move more slowly, which players can see.
+- **Less memory:** fewer chunks help most, so lower `view-distance`. Java 25 with the start script saves a little more.
+- **More FPS for players:** the server decides how much their game has to draw. `/fps max` limits it to 4 chunks and the nearest 25 items.
 
 ## Containment
 

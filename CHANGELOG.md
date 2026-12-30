@@ -2,6 +2,35 @@
 
 Every change to the core gets a section here. The newest one becomes the text of the GitHub release, and the build fails if it is missing.
 
+## 1.5.0 (2026-12-30)
+
+**The performance release**, and the first one with measurements.
+
+| Server | Tick time | Memory in use | Chunks a player's game draws |
+|---|---|---|---|
+| Purpur | 27.5 ms | 627 MB | 473 |
+| **Tyrian, default settings** | **22.6 ms (-18%)** | 631 MB | 473 |
+| Tyrian, idle mobs always slowed | 19.4 ms (-29%) | 620 MB | 473 |
+| Tyrian + `/tyrian optimize` | 23.8 ms (-13%) | 598 MB (-5%) | 329 (-30%) |
+| Tyrian + optimize, Java 25 | 23.3 ms (-15%) | **553 MB (-12%)** | 329 (-30%) |
+
+Four players and 1200 mobs in the same world, one minute average on a GitHub test machine. Your numbers will differ, and differences of one millisecond mean nothing.
+
+### Added
+- **`/fps off | medium | max` for every player:** their own game draws fewer chunks, dropped items, TNT and decorations. The choice is remembered. Everyone also gets a generous limit, so 1000 items in one place no longer freeze weak computers.
+- **`/tyrian optimize`** shows 18 faster values for Minecraft, Spigot and Paper settings. `apply` changes only those that are still the default and keeps a backup, `undo` brings the old files back.
+- **`/tyrian memory`** shows what the server really needs, and which start options to improve.
+- **Start scripts** with suitable Java options: `scripts/start.sh` and `scripts/start.bat`.
+- The load governor also reacts when the memory is nearly full, by loading fewer chunks.
+- A benchmark against Purpur that anyone can run under **Actions**.
+
+### Improved
+- Idle mobs: the version from 1.3.0 started at 32 blocks, where Paper already lets most mobs rest, so it had almost no effect. It now starts at 16 blocks and slows down in two steps, still only while the server is under load.
+- The block log keeps repeated texts in memory only once.
+
+### Check after updating
+- `/tyrian optimize apply` lowers the simulation distance to 6. Farms further than 6 chunks from every player then stop. Look at the list before you apply it.
+
 ## 1.4.0 (2026-12-30)
 
 **Antibot, and texts in English and Hungarian.**
