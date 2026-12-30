@@ -113,6 +113,15 @@ public class TyrianTestSuite {
     }
 
     @Test
+    void approvedOperatorLines() throws Exception {
+        final Method parse = com.tyrianplugins.tyrian.security.ApprovedOperators.class.getDeclaredMethod("parse", java.util.Collection.class);
+        parse.setAccessible(true);
+        final String id = "069a79f4-44e9-4726-a5be-fca90e38aaf5";
+        assertEquals(Map.of(java.util.UUID.fromString(id), "Notch"), parse.invoke(null, java.util.List.of(id + " Notch", "JustAName", "")));
+        assertEquals(Map.of(java.util.UUID.fromString(id), "unknown"), parse.invoke(null, java.util.List.of(id)));
+    }
+
+    @Test
     void wildcardGrants() throws Exception {
         final Method grants = OpGuard.class.getDeclaredMethod("grantsEverything", String.class, String.class);
         grants.setAccessible(true);

@@ -43,6 +43,7 @@ To build locally: JDK 21, then `./gradlew applyAllPatches`, then `./gradlew crea
 | | Known malware is moved to `plugins/.tyrian-quarantine` | on |
 | | Warning when a jar changed but its version did not | on |
 | | Op guard: reports (or blocks) plugins that give operator, whichever way they do it | alert |
+| | Operator approval: only approved players can be operator, every approval sends an alert | on |
 | | Discord webhook alerts | not set |
 | Quality of life | Double doors open together, hotbar refill, durability warning, death location | on |
 | | Tree feller, fast leaf decay | off |
@@ -56,12 +57,22 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 |---|---|
 | `/tyrian status` | Tick time, load level, active modules |
 | `/tyrian reload` | Reloads `tyrian.yml` |
+| `/tyrian op list` | Approved operators |
+| `tyrian op approve <player>` / `revoke <player>` | Changes the list, **console only** |
 | `/tyrian testalert` | Sends a test alert to the console, staff and Discord |
 | `/tyrian kb` | Shows knockback values |
 | `/tyrian kb <name> <value>` | Changes and saves one value |
 | `/tyrian kb reset` | Back to 1.8 values |
 
 `tyrian.command` and `tyrian.alerts` (operators), `tyrian.combat.bypass` (nobody).
+
+## Operator approval
+
+With `security.op-guard.require-approval` on, nobody can be operator unless they are on the approved list. That includes `/op` by another operator, the console, plugins and edits of `ops.json`: anyone else is refused, or removed within 5 seconds, and an alert is sent. Existing operators are approved on the first start.
+
+`/op` still prints its normal success message when it was refused. The alert right after it is what counts.
+
+It does not cover permissions: a permission plugin can still give someone `*`.
 
 ## Scanner scoring
 

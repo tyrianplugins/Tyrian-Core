@@ -11,6 +11,7 @@ import com.tyrianplugins.tyrian.perf.SensingThrottle;
 import com.tyrianplugins.tyrian.qol.QolListener;
 import com.tyrianplugins.tyrian.qol.Trees;
 import com.tyrianplugins.tyrian.security.Alerts;
+import com.tyrianplugins.tyrian.security.ApprovedOperators;
 import com.tyrianplugins.tyrian.security.OpGuard;
 import org.bukkit.Bukkit;
 import org.bukkit.event.HandlerList;
@@ -50,6 +51,7 @@ public final class Tyrian {
         governor = new LoadGovernor();
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, governor, 600L, 100L);
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, combatTag, 20L, 20L);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, ApprovedOperators::sweep, 100L, 100L);
 
         Bukkit.getOnlinePlayers().forEach(CombatListener::refresh);
         LOGGER.info("Tyrian ready. 1.8 combat: {}, load governor: {}, op guard: {}",
@@ -74,6 +76,7 @@ public final class Tyrian {
         SensingThrottle.interval = TyrianConfig.integer("performance.idle-mob-sight-interval", 1, 20);
         OpGuard.reload();
         Alerts.reload();
+        ApprovedOperators.load();
         CombatTag.reload();
         GameplayListener.reload();
         QolListener.reload();

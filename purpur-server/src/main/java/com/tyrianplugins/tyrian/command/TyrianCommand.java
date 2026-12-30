@@ -4,25 +4,30 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 import com.tyrianplugins.tyrian.Tyrian;
 import com.tyrianplugins.tyrian.TyrianConfig;
+import com.tyrianplugins.tyrian.TyrianPlugin;
 import com.tyrianplugins.tyrian.combat.LegacyCombat;
 import com.tyrianplugins.tyrian.perf.LoadGovernor;
 import com.tyrianplugins.tyrian.security.Alerts;
+import com.tyrianplugins.tyrian.security.ApprovedOperators;
 import com.tyrianplugins.tyrian.security.OpGuard;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.jetbrains.annotations.NotNull;
 
-/** /tyrian status | reload | kb | testalert */
+/** /tyrian status | reload | kb | op | testalert */
 public final class TyrianCommand extends Command {
 
     private static final TextColor PURPLE = TextColor.color(0xB0305E);
@@ -39,7 +44,7 @@ public final class TyrianCommand extends Command {
     }
 
     public TyrianCommand() {
-        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | testalert>", List.of());
+        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | op | testalert>", List.of());
         for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.combat.bypass")) {
             if (Bukkit.getPluginManager().getPermission(name) == null) {
                 Bukkit.getPluginManager().addPermission(new Permission(name, name.endsWith("bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
@@ -64,6 +69,7 @@ public final class TyrianCommand extends Command {
                     ? Component.text("Sent to Discord. If nothing arrives, check the console.", NamedTextColor.GREEN)
                     : Component.text("No valid Discord webhook is set, so this only went to the console and online staff.", NamedTextColor.YELLOW));
             }
+            case "op" -> this.operators(sender, args);
             case "kb" -> this.knockback(sender, args);
             default -> sender.sendMessage(Component.text("Usage: " + this.usageMessage, NamedTextColor.RED));
         }
@@ -77,7 +83,60 @@ public final class TyrianCommand extends Command {
         line(sender, "1.8 combat", !LegacyCombat.enabled() ? "off"
             : sender instanceof final Player player ? (LegacyCombat.active(player) ? "on in this world" : "off in this world") : "on");
         line(sender, "Op guard", OpGuard.mode());
+        line(sender, "Op approval", ApprovedOperators.active() ? "on, " + ApprovedOperators.list().size() + " approved" : "off");
         line(sender, "Plugin scanner", TyrianConfig.bool("security.plugin-scanner.enabled") ? "on" : "off");
+    }
+
+    private void operators(final CommandSender sender, final String[] args) {
+        final String action = args.length < 2 ? "list" : args[1].toLowerCase(Locale.ROOT);
+        if (action.equals("list")) {
+            if (!ApprovedOperators.active()) {
+                sender.sendMessage(Component.text("Operator approval is off (security.op-guard.require-approval)", NamedTextColor.YELLOW));
+                return;
+            }
+            sender.sendMessage(Component.text("Approved operators: " + ApprovedOperators.list().size(), PURPLE));
+            ApprovedOperators.list().forEach((id, name) -> line(sender, name, id + (Bukkit.getOfflinePlayer(id).isOp() ? " (operator)" : " (not operator)")));
+            return;
+        }
+        if (args.length != 3 || !action.equals("approve") && !action.equals("revoke")) {
+            sender.sendMessage(Component.text("Usage: /tyrian op <list | approve <player> | revoke <player>>", NamedTextColor.RED));
+            return;
+        }
+        // A stolen operator account or a plugin must not be able to approve anyone.
+        final String plugin = OpGuard.callingPlugin();
+        if (!(sender instanceof ConsoleCommandSender) || plugin != null) {
+            Alerts.send("Approval attempt refused", (plugin != null ? "Plugin " + plugin : sender.getName()) + " tried to " + action + " " + args[2]);
+            sender.sendMessage(Component.text("Only the server console can do this", NamedTextColor.RED));
+            return;
+        }
+        if (!ApprovedOperators.active()) {
+            sender.sendMessage(Component.text("Operator approval is off, or tyrian.yml has a syntax error", NamedTextColor.RED));
+            return;
+        }
+        // Unknown names are looked up at Mojang, which must not block the server.
+        Bukkit.getScheduler().runTaskAsynchronously(TyrianPlugin.INSTANCE, () -> {
+            OfflinePlayer found;
+            try {
+                found = Bukkit.getOfflinePlayer(UUID.fromString(args[2]));
+            } catch (final IllegalArgumentException notUuid) {
+                found = Bukkit.getOfflinePlayer(args[2]);
+            }
+            final OfflinePlayer player = found;
+            Bukkit.getScheduler().runTask(TyrianPlugin.INSTANCE, () -> this.changeApproval(sender, action.equals("approve"), player, args[2]));
+        });
+    }
+
+    private void changeApproval(final CommandSender sender, final boolean approve, final OfflinePlayer player, final String input) {
+        final UUID id = player.getUniqueId();
+        final String name = player.getName() == null ? "unknown" : player.getName();
+        if (approve && Bukkit.getOnlineMode() && id.version() == 3) { // made up locally because Mojang does not know the name
+            sender.sendMessage(Component.text("There is no Minecraft account named " + input, NamedTextColor.RED));
+            return;
+        }
+        final boolean changed = approve ? ApprovedOperators.approve(id, name) : ApprovedOperators.revoke(id);
+        final String done = approve ? "Approved " + name + " (" + id + "). Give operator with: op " + name : "Revoked " + name + " (" + id + ")";
+        final String nothing = name + " (" + id + ") is " + (approve ? "already" : "not") + " approved";
+        sender.sendMessage(Component.text(changed ? done : nothing, changed ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
     }
 
     private void knockback(final CommandSender sender, final String[] args) {
@@ -121,8 +180,9 @@ public final class TyrianCommand extends Command {
             return List.of();
         }
         final Stream<String> options = switch (args.length) {
-            case 1 -> Stream.of("status", "reload", "kb", "testalert");
-            case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("reset")) : Stream.empty();
+            case 1 -> Stream.of("status", "reload", "kb", "op", "testalert");
+            case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("reset"))
+                : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
             default -> Stream.empty();
         };
         final String typed = args[args.length - 1].toLowerCase(Locale.ROOT);

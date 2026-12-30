@@ -51,9 +51,12 @@ public final class OpGuard {
 
         @Override
         public V put(final String key, final V value) {
-            if (!"off".equals(mode) && !this.containsKey(key)) {
+            if (!this.containsKey(key)) {
                 final String plugin = callingPlugin();
-                if (plugin != null && !check(plugin, "gave operator to " + describe(key))) {
+                if (!ApprovedOperators.allows(key, plugin)) {
+                    return null;
+                }
+                if (plugin != null && !"off".equals(mode) && !check(plugin, "gave operator to " + describe(key))) {
                     return null;
                 }
             }
@@ -61,7 +64,7 @@ public final class OpGuard {
         }
     }
 
-    private static String describe(final String key) {
+    static String describe(final String key) {
         try {
             final String name = Bukkit.getOfflinePlayer(UUID.fromString(key)).getName();
             return name == null ? key : name + " (" + key + ")";
@@ -110,7 +113,8 @@ public final class OpGuard {
         return !block;
     }
 
-    private static String callingPlugin() {
+    /** The plugin whose code led to the current call, or null if a person or the server itself did it. */
+    public static String callingPlugin() {
         final Optional<ClassLoader> loader = WALKER.walk(frames -> frames.map(frame -> frame.getDeclaringClass().getClassLoader())
             .filter(ConfiguredPluginClassLoader.class::isInstance).findFirst());
         return loader.map(found -> {

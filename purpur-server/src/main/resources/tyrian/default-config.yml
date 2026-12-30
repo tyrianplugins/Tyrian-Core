@@ -88,6 +88,11 @@ security:
     detect-tampering: true
 
   op-guard:
+    # true = only players on the list below can be operator, no matter who gives it to them.
+    # Operators you already have are added on the first start. Every new approval sends an alert.
+    require-approval: true
+    # Managed in the console with: tyrian op approve <player> / tyrian op revoke <player>
+    approved-operators: []
     # What to do when a PLUGIN gives someone operator: "off", "alert" or "block".
     # Operators and the console can always use /op.
     mode: "alert"

@@ -24,6 +24,7 @@ public final class TyrianConfig {
     private static final Logger LOGGER = LogUtils.getClassLogger();
     private static final String DEFAULTS = "/tyrian/default-config.yml";
     private static volatile YamlConfiguration config;
+    private static volatile boolean healthy;
 
     private TyrianConfig() {
     }
@@ -47,9 +48,11 @@ public final class TyrianConfig {
                 if (config == null) {
                     config = defaults;
                 }
+                healthy = false;
                 return false;
             }
         }
+        healthy = true;
 
         boolean changed = !exists;
         for (final String key : defaults.getKeys(true)) {
@@ -98,6 +101,11 @@ public final class TyrianConfig {
         }
     }
 
+    /** False while the file on disk has a syntax error. */
+    public static boolean healthy() {
+        return healthy;
+    }
+
     private static YamlConfiguration get() {
         if (config == null) {
             load();
@@ -125,6 +133,10 @@ public final class TyrianConfig {
     public static String string(final String path) {
         final String value = get().getString(path);
         return value == null ? "" : value;
+    }
+
+    public static List<String> list(final String path) {
+        return get().getStringList(path);
     }
 
     /** Lower-cased, trimmed entries. */

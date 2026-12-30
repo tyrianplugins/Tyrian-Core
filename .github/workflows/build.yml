@@ -52,6 +52,7 @@ jobs:
                       MinecraftServer.getServer().getPlayerList().op(new NameAndId(new UUID(2, 2), "Internal"));
                       Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "execute run op Runner");
                       Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "lp user Steve permission set * true");
+                      Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "tyrian op approve Runner");
                       getLogger().info("backdoor finished");
                   });
               }
@@ -61,30 +62,53 @@ jobs:
           javac -nowarn -proc:none -cp "$(find libraries versions -name '*.jar' | tr '\n' ':')" -d bd/classes bd/Backdoor.java
           jar cf plugins/backdoor.jar -C bd/classes .
           printf 'security:\n  op-guard:\n    mode: "block"\n' > tyrian.yml
-          mkfifo console
-          timeout 420 java -Xmx2G -Dcom.mojang.eula.agree=true -jar ../out/*.jar --nogui < console > server.log 2>&1 &
-          SERVER=$!
-          exec 3> console
-          for i in $(seq 1 180); do
-            grep -q 'Done (' server.log && break
-            kill -0 $SERVER 2>/dev/null || break
-            sleep 2
-          done
-          printf 'version\ntyrian testalert\ntyrian status\ntyrian kb horizontal 0.45\ntyrian reload\n' >&3
-          sleep 8
-          echo stop >&3
-          exec 3>&-
-          wait $SERVER || true
-          cat server.log
-          grep -q 'Done (' server.log
+          # One operator from before the update has to survive it.
+          echo '[{"uuid":"00000000-0000-0009-0000-000000000009","name":"OldAdmin","level":4,"bypassesPlayerLimit":false}]' > ops.json
+
+          # boot <log> <command>...
+          boot() {
+            local log=$1; shift
+            rm -f console && mkfifo console
+            timeout 420 java -Xmx2G -Dcom.mojang.eula.agree=true -jar ../out/*.jar --nogui < console > "$log" 2>&1 &
+            local server=$!
+            exec 3> console
+            for i in $(seq 1 180); do
+              grep -q 'Done (' "$log" && break
+              kill -0 $server 2>/dev/null || break
+              sleep 2
+            done
+            for command in "$@"; do echo "$command" >&3; sleep 2; done
+            sleep 6
+            echo stop >&3
+            exec 3>&-
+            wait $server || true
+            cat "$log"
+            grep -q 'Done (' "$log"
+            ! grep -E 'at com\.tyrianplugins\.tyrian|Exception.*tyrian' "$log"
+          }
+
+          boot server.log version 'tyrian testalert' 'tyrian status' 'tyrian kb horizontal 0.45' 'tyrian reload' \
+            'op Stranger' 'tyrian op approve Friend' 'op Friend' 'tyrian op approve Fired' 'op Fired' 'tyrian op revoke Fired' 'tyrian op list'
           grep -q 'Tyrian ready' server.log
           grep -q 'tyrian.yml reloaded' server.log
           grep -q 'horizontal: 0.45' tyrian.yml
+          grep -q 'Test alert' server.log
           grep -q 'backdoor finished' server.log
           test "$(grep -c 'Blocked plugin: Backdoor' server.log)" -eq 4
-          ! grep -q uuid ops.json
-          grep -q 'Test alert' server.log
-          ! grep -E 'at com\.tyrianplugins\.tyrian|Exception.*tyrian' server.log
+          grep -q 'Approval attempt refused: Plugin Backdoor' server.log
+          grep -q 'Existing operators approved: OldAdmin' server.log
+          grep -q 'Operator refused: ' server.log
+          grep -q 'Operator approved: Friend' server.log
+          cat ops.json
+          test "$(jq -r '[.[].name]|sort|join(",")' ops.json)" = 'Friend,OldAdmin'
+
+          # Somebody edits ops.json and the approved list while the server is off.
+          jq '. + [{"uuid":"00000000-0000-0008-0000-000000000008","name":"Hacker","level":4,"bypassesPlayerLimit":false}]' ops.json > ops.new && mv ops.new ops.json
+          sed -i 's/^    approved-operators:$/&\n    - 00000000-0000-0007-0000-000000000007 Sneaky/' tyrian.yml
+          boot server2.log 'tyrian op list'
+          grep -q 'Operator removed: Hacker' server2.log
+          grep -q 'Operator approved: Sneaky' server2.log
+          test "$(jq -r '[.[].name]|sort|join(",")' ops.json)" = 'Friend,OldAdmin'
 
       - name: Unit tests
         run: bash ./gradlew :purpur-server:test --tests 'com.tyrianplugins.tyrian.TyrianTestSuite' --stacktrace
@@ -95,7 +119,7 @@ jobs:
           name: tyrian-1.21.11-${{ github.run_number }}
           path: |
             out/*.jar
-            boot/server.log
+            boot/*.log
             boot/tyrian.yml
           if-no-files-found: ignore
 
