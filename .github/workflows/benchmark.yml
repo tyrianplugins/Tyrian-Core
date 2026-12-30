@@ -31,6 +31,8 @@ jobs:
           cp "$(ls purpur-server/build/libs/*paperclip*.jar | head -n 1)" out/tyrian.jar
           curl -fsSL -o out/purpur.jar https://api.purpurmc.org/v2/purpur/1.21.11/latest/download
       - name: Measure
+        env:
+          PROFILE: ${{ github.ref_name == 'profiling' && '1' || '' }}
         run: |
           (cd scripts/benchmark && npm ci --no-audit --no-fund)
           node scripts/benchmark/bench.mjs out/tyrian.jar out/purpur.jar "$JAVA_HOME_21_X64" "$JAVA_HOME_25_X64"

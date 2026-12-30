@@ -1,4 +1,5 @@
 // Usage: node bench.mjs <tyrian.jar> <purpur.jar> <java 21 home> <java 25 home>
+// With PROFILE=1 it runs only Tyrian and prints where the main thread spends its time.
 // Same world and seed, same four players, same 1200 mobs. Prints a Markdown table.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,6 +20,10 @@ const VARIANTS = [
   { name: 'Tyrian + optimize, Java 25 with compact headers', jar: tyrian, java: java25, config: quiet(), optimize: true, flags: ['-XX:+UseCompactObjectHeaders'] },
   { name: 'Purpur (second run)', jar: purpur, java: java21 }
 ]
+
+if (process.env.PROFILE) {
+  VARIANTS.splice(0, VARIANTS.length, { name: 'Tyrian, default settings', jar: tyrian, java: java21, config: quiet(), flags: ['-XX:StartFlightRecording=settings=profile,filename=../profile.jfr,dumponexit=true'] })
+}
 
 /** The same "random" numbers in every run. */
 function random (seed) {
@@ -123,6 +128,22 @@ for (const [index, variant] of VARIANTS.entries()) {
     console.log(error)
   }
   console.log(lines.at(-1))
+}
+if (process.env.PROFILE) {
+  const text = execFileSync(path.join(java21, 'bin/jfr'), ['print', '--events', 'jdk.ExecutionSample', '--stack-depth', '64', 'profile.jfr'], { maxBuffer: 2 ** 31 - 1 }).toString()
+  const inside = new Map(); const self = new Map(); let samples = 0
+  for (const event of text.split('jdk.ExecutionSample {')) {
+    if (!event.includes('sampledThread = "Server thread"')) continue
+    const frames = (event.split('stackTrace = [')[1] ?? '').split('\n').map(line => line.trim().replace(/\(.*$/, '')).filter(line => /^[a-z].*\.\w+/.test(line))
+    if (!frames.some(frame => frame.endsWith('.tickServer'))) continue // waiting between ticks
+    samples++
+    self.set(frames[0], (self.get(frames[0]) ?? 0) + 1)
+    for (const frame of new Set(frames)) inside.set(frame, (inside.get(frame) ?? 0) + 1)
+  }
+  const table = (title, counts, rows) => lines.push('', `**${title}** (${samples} samples)`, '', '| Share | Method |', '|---|---|',
+    ...[...counts].sort((a, b) => b[1] - a[1]).slice(0, rows).map(([name, count]) => `| ${(count * 100 / samples).toFixed(1)}% | \`${name}\` |`))
+  table('Including everything it calls', inside, 90)
+  table('The method itself', self, 35)
 }
 fs.writeFileSync('benchmark.md', lines.join('\n') + '\n')
 console.log(lines.join('\n'))
