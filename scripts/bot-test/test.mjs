@@ -42,12 +42,19 @@ async function player (username, options = {}) {
   const bot = mineflayer.createBot({ ...server, username, ...options })
   bot.on('error', error => console.log(username, 'error', error.message))
   bot.on('kicked', reason => console.log(username, 'kicked', JSON.stringify(reason).slice(0, 200)))
+  // Since 1.21.9 velocity arrives in blocks per tick, but mineflayer 4.39 still divides it by 8000.
+  bot.pushes = []
+  bot._client.prependListener('entity_velocity', packet => {
+    const { x, y, z } = packet.velocity
+    if (packet.entityId === bot.entity?.id) bot.pushes.push([x, y, z].map(part => Number(part.toFixed(3))))
+    packet.velocity = { x: x * 8000, y: y * 8000, z: z * 8000 }
+  })
   bot.texts = []
   bot.on('message', message => bot.texts.push(message.toString()))
   let spawned = false
   bot.once('spawn', () => { spawned = true })
   check(`${username}: second join gets in`, await until(() => spawned, 20000))
-  check(`${username}: passes the movement check`, await until(() => logged(`${username} passed the movement check`), 15000))
+  check(`${username}: passes the movement check`, await until(() => logged(`${username} passed the movement check`), 15000), `pushes ${JSON.stringify(bot.pushes)}`)
   return bot
 }
 
@@ -78,7 +85,7 @@ await hit(alice, bob)
 await until(() => bob.health < 20, 2000)
 check('diamond sword does 8 damage', Math.abs(bob.health - 12) < 0.01, `health ${bob.health}`)
 await sleep(1200)
-check('victim is knocked back', bob.entity.position.z - ground.z > 1 && top - ground.y > 0.4, `${(bob.entity.position.z - ground.z).toFixed(2)} back, ${(top - ground.y).toFixed(2)} up`)
+check('victim is knocked back', bob.entity.position.z - ground.z > 1 && top - ground.y > 0.4, `${(bob.entity.position.z - ground.z).toFixed(2)} back, ${(top - ground.y).toFixed(2)} up, last push ${bob.pushes.at(-1)}`)
 bob.off('move', watch)
 
 await heal(); await arena()
