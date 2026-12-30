@@ -233,8 +233,10 @@ public final class BuDly implements Listener, Runnable {
     private void frame(final Watch watch, final PacketTap.Frame frame) {
         final Player player = watch.player;
         watch.framesThisSecond++;
-        if (frame.turned) {
-            watch.views.addFirst(new float[]{frame.yaw, frame.pitch});
+        // One entry per tick, so that an old view does not excuse a hit much later.
+        final float[] view = frame.turned ? new float[]{frame.yaw, frame.pitch} : watch.views.peekFirst();
+        if (view != null) {
+            watch.views.addFirst(view);
             if (watch.views.size() > 6) {
                 watch.views.removeLast();
             }
@@ -409,6 +411,10 @@ public final class BuDly implements Listener, Runnable {
         }
         if (nearest > value(player, Attribute.ENTITY_INTERACTION_RANGE, 3) + 0.3) {
             this.fail(watch, Check.REACH, String.format(Locale.ROOT, "hit from %.1f blocks away", nearest));
+            if (this.now < watch.noHitsUntil) {
+                event.setCancelled(true);
+                return;
+            }
         }
         if (nearest > 1 && watch.hits.size() < 40) {
             watch.hits.add(new Hit(this.now + 3, location.getX(), location.getY() + player.getEyeHeight(), location.getZ(), location.getYaw(), location.getPitch(), places, width, height));

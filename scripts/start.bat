@@ -1,5 +1,5 @@
 @echo off
-rem Starts Tyrian with settings that suit a Minecraft server.
+rem Starts Tyrian with settings that suit a Minecraft server: memory is only taken when it is needed.
 rem Usage: start.bat [memory in GB]     (default 4; leave at least 2 GB for Windows)
 setlocal
 set MEMORY=%1
@@ -11,5 +11,5 @@ if "%JAR%"=="" (
   pause
   exit /b 1
 )
-java -Xms%MEMORY%G -Xmx%MEMORY%G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:SurvivorRatio=32 -XX:MaxTenuringThreshold=1 -XX:+PerfDisableSharedMem -XX:+UseStringDeduplication -jar "%JAR%" --nogui
+java -Xms512M -Xmx%MEMORY%G -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=60000 -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:+UseStringDeduplication -XX:ReservedCodeCacheSize=160M -jar "%JAR%" --nogui
 pause

@@ -11,10 +11,14 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const PLAYERS = [[0, 0], [320, 0], [0, 320], [320, 320]]
 const MOBS_PER_PLAYER = 300
 
+const SCRIPT = '-Xms512M -Xmx4G -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=60000 -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:+UseStringDeduplication -XX:ReservedCodeCacheSize=160M'.split(' ')
+
 const quiet = (extra = '') => `antibot:\n  enabled: false\n${extra}`
 const VARIANTS = [
   { name: 'Purpur', jar: purpur, java: java21 },
   { name: 'Tyrian, default settings', jar: tyrian, java: java21, config: quiet() },
+  { name: 'Tyrian, start script', jar: tyrian, java: java21, config: quiet(), script: true },
+  { name: 'Tyrian, start script, Java 25', jar: tyrian, java: java25, config: quiet(), script: true, flags: ['-XX:+UseCompactObjectHeaders'] },
   { name: 'Tyrian, idle mobs always slowed', jar: tyrian, java: java21, config: quiet('performance:\n  idle-mobs:\n    only-under-load: false\n') },
   { name: 'Tyrian + /tyrian optimize', jar: tyrian, java: java21, config: quiet(), optimize: true },
   { name: 'Tyrian + optimize, Java 25 with compact headers', jar: tyrian, java: java25, config: quiet(), optimize: true, flags: ['-XX:+UseCompactObjectHeaders'] },
@@ -36,7 +40,7 @@ function random (seed) {
 class Server {
   constructor (variant, folder) {
     this.output = ''
-    this.process = spawn(path.join(variant.java, 'bin/java'), ['-Xms4G', '-Xmx4G', '-XX:+UseG1GC', ...(variant.flags ?? []), '-Dcom.mojang.eula.agree=true', '-jar', variant.jar, '--nogui'], { cwd: folder })
+    this.process = spawn(path.join(variant.java, 'bin/java'), [...(variant.script ? SCRIPT : ['-Xms4G', '-Xmx4G', '-XX:+UseG1GC']), ...(variant.flags ?? []), '-Dcom.mojang.eula.agree=true', '-jar', variant.jar, '--nogui'], { cwd: folder, env: { ...process.env, ...(variant.script ? { MALLOC_ARENA_MAX: '2' } : {}) } })
     this.process.stdout.on('data', data => { this.output += data })
     this.process.stderr.on('data', data => { this.output += data })
     this.exited = new Promise(resolve => this.process.on('exit', resolve))
@@ -105,6 +109,7 @@ async function measure (variant, index) {
   const times = await server.ask('mspt', /1m:[\s\S]*?([\d.]+)\/[\d.]+\/[\d.]+[^\d]+([\d.]+)\/[\d.]+\/[\d.]+[^\d]+([\d.]+)\/([\d.]+)\/([\d.]+)/)
   const jcmd = path.join(variant.java, 'bin/jcmd')
   const pid = String(server.process.pid)
+  const rss = Number(fs.readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]) / 1024
   execFileSync(jcmd, [pid, 'GC.run']); await sleep(3000); execFileSync(jcmd, [pid, 'GC.run'])
   const heap = execFileSync(jcmd, [pid, 'GC.heap_info']).toString()
   const seen = bots.map(bot => Object.keys(bot.entities).length).reduce((a, b) => a + b, 0) / bots.length
@@ -113,15 +118,15 @@ async function measure (variant, index) {
   bots.forEach(bot => bot.quit())
   await server.stop()
   fs.rmSync(folder, { recursive: true, force: true })
-  return { name: variant.name, mspt: Number(times[3]), worst: Number(times[5]), heap: Number(heap.match(/used (\d+)K/)[1]) / 1024, seen, chunks, level }
+  return { name: variant.name, mspt: Number(times[3]), worst: Number(times[5]), rss, heap: Number(heap.match(/used (\d+)K/)[1]) / 1024, seen, chunks, level }
 }
 
-const lines = ['| Server | Tick time (1 min average) | Slowest tick | Memory in use | Entities a player sees | Chunks a player gets | Load level |', '|---|---|---|---|---|---|---|']
+const lines = ['| Server | Tick time (1 min average) | Slowest tick | Memory of the process | Live data | Entities a player sees | Chunks a player gets | Load level |', '|---|---|---|---|---|---|---|---|']
 let failed = false
 for (const [index, variant] of VARIANTS.entries()) {
   try {
     const r = await measure(variant, index)
-    lines.push(`| ${r.name} | ${r.mspt.toFixed(1)} ms | ${r.worst.toFixed(0)} ms | ${r.heap.toFixed(0)} MB | ${r.seen.toFixed(0)} | ${r.chunks.toFixed(0)} | ${r.level} |`)
+    lines.push(`| ${r.name} | ${r.mspt.toFixed(1)} ms | ${r.worst.toFixed(0)} ms | ${r.rss.toFixed(0)} MB | ${r.heap.toFixed(0)} MB | ${r.seen.toFixed(0)} | ${r.chunks.toFixed(0)} | ${r.level} |`)
   } catch (error) {
     failed = true
     lines.push(`| ${variant.name} | failed | | | | | |`)

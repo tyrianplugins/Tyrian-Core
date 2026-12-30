@@ -149,7 +149,11 @@ jobs:
           boot() {
             local log=$1; shift
             rm -f console && mkfifo console
-            timeout 900 java -Xmx2G -Dcom.mojang.eula.agree=true -jar ../out/*.jar --nogui < console > "$log" 2>&1 &
+            if [ "${SCRIPT:-}" = yes ]; then
+              timeout 900 ./start.sh 2 < console > "$log" 2>&1 &
+            else
+              timeout 900 java -Xmx2G -Dcom.mojang.eula.agree=true -jar ../out/*.jar --nogui < console > "$log" 2>&1 &
+            fi
             local server=$!
             exec 3> console
             for i in $(seq 1 180); do
@@ -234,6 +238,12 @@ jobs:
           grep -q '^.*16 settings changed' server4.log
           cmp spigot.before spigot.yml
 
+          # From here on with the start script. The files of another version must not be started.
+          echo eula=true > eula.txt
+          cp ../out/*.jar tyrian-test.jar && cp ../scripts/start.sh .
+          echo broken >> "$(find versions -name '*.jar' | head -n 1)"
+          export SCRIPT=yes
+
           # A backup with a gold block, then a diamond block, then back to gold.
           boot server5.log 'forceload add 100 100' 'setblock 100 -60 100 gold_block' 'tyrian backup now' version version version version \
             'setblock 100 -60 100 diamond_block' 'tyrian backup now' version version version version 'tyrian backup list' version
@@ -245,6 +255,9 @@ jobs:
           grep -q "Restored $FIRST" server7.log
           grep -q 'Test passed' server7.log
           ls -d tyrian-backups/replaced-*/world
+          ls -l .tyrian-start-*
+          ! grep -E '\[cds|shared archive' server7.log
+          grep -h 'Done (' server*.log
 
       - name: Unit tests
         run: bash ./gradlew :purpur-server:test --tests 'com.tyrianplugins.tyrian.TyrianTestSuite' --stacktrace
