@@ -10,10 +10,15 @@ import com.tyrianplugins.tyrian.Tyrian;
 import com.tyrianplugins.tyrian.TyrianConfig;
 import com.tyrianplugins.tyrian.TyrianPlugin;
 import com.tyrianplugins.tyrian.combat.LegacyCombat;
+import com.tyrianplugins.tyrian.grief.BlockLog;
+import com.tyrianplugins.tyrian.perf.LagReport;
 import com.tyrianplugins.tyrian.perf.LoadGovernor;
 import com.tyrianplugins.tyrian.security.Alerts;
 import com.tyrianplugins.tyrian.security.ApprovedOperators;
+import com.tyrianplugins.tyrian.security.Containment;
+import com.tyrianplugins.tyrian.security.Firewall;
 import com.tyrianplugins.tyrian.security.OpGuard;
+import com.tyrianplugins.tyrian.security.PluginScanner;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
@@ -44,10 +49,10 @@ public final class TyrianCommand extends Command {
     }
 
     public TyrianCommand() {
-        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | op | testalert>", List.of());
-        for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.combat.bypass")) {
+        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | op | plugin | firewall | lag | rollback | testalert>", List.of());
+        for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.rollback", "tyrian.grief.bypass", "tyrian.combat.bypass")) {
             if (Bukkit.getPluginManager().getPermission(name) == null) {
-                Bukkit.getPluginManager().addPermission(new Permission(name, name.endsWith("bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
+                Bukkit.getPluginManager().addPermission(new Permission(name, name.equals("tyrian.combat.bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
             }
         }
         this.setPermission("tyrian.command");
@@ -69,6 +74,10 @@ public final class TyrianCommand extends Command {
                     ? Component.text("Sent to Discord. If nothing arrives, check the console.", NamedTextColor.GREEN)
                     : Component.text("No valid Discord webhook is set, so this only went to the console and online staff.", NamedTextColor.YELLOW));
             }
+            case "plugin" -> this.restorePlugin(sender, args);
+            case "firewall" -> this.firewall(sender, args);
+            case "lag" -> LagReport.send(sender);
+            case "rollback" -> this.rollback(sender, args);
             case "op" -> this.operators(sender, args);
             case "kb" -> this.knockback(sender, args);
             default -> sender.sendMessage(Component.text("Usage: " + this.usageMessage, NamedTextColor.RED));
@@ -85,6 +94,71 @@ public final class TyrianCommand extends Command {
         line(sender, "Op guard", OpGuard.mode());
         line(sender, "Op approval", ApprovedOperators.active() ? "on, " + ApprovedOperators.list().size() + " approved" : "off");
         line(sender, "Plugin scanner", TyrianConfig.bool("security.plugin-scanner.enabled") ? "on" : "off");
+    }
+
+    private void restorePlugin(final CommandSender sender, final String[] args) {
+        if (args.length != 3 || !args[1].equalsIgnoreCase("restore")) {
+            sender.sendMessage(Component.text("Usage: tyrian plugin restore <plugin> (console only)", NamedTextColor.RED));
+            return;
+        }
+        final String caller = OpGuard.callingPlugin();
+        if (!(sender instanceof ConsoleCommandSender) || caller != null) {
+            Alerts.send("Restore attempt refused", (caller != null ? "Plugin " + caller : sender.getName()) + " tried to restore " + args[2]);
+            sender.sendMessage(Component.text("Only the server console can do this", NamedTextColor.RED));
+            return;
+        }
+        try {
+            sender.sendMessage(PluginScanner.restore(args[2])
+                ? Component.text(args[2] + " is back and loads on the next start. Add it to security.trusted-plugins first, or it can be contained again.", NamedTextColor.GREEN)
+                : Component.text("There is no plugin named " + args[2] + " in plugins/.tyrian-quarantine", NamedTextColor.YELLOW));
+        } catch (final java.io.IOException ex) {
+            sender.sendMessage(Component.text("Could not restore it: " + ex.getMessage(), NamedTextColor.RED));
+        }
+    }
+
+    private void firewall(final CommandSender sender, final String[] args) {
+        final Map<String, Map<String, Boolean>> all = Firewall.connections();
+        boolean shown = false;
+        for (final Map.Entry<String, Map<String, Boolean>> entry : all.entrySet()) {
+            if (args.length > 1 && !entry.getKey().equalsIgnoreCase(args[1])) {
+                continue;
+            }
+            shown = true;
+            Component hosts = Component.empty();
+            for (final Map.Entry<String, Boolean> host : entry.getValue().entrySet()) {
+                hosts = hosts.append(Component.text(host.getKey() + (host.getValue() ? " (blocked) " : " "), host.getValue() ? NamedTextColor.RED : NamedTextColor.WHITE));
+            }
+            sender.sendMessage(Component.text(entry.getKey() + ": ", PURPLE).append(hosts));
+        }
+        if (!shown) {
+            sender.sendMessage(Component.text("No connections since the server started", NamedTextColor.GRAY));
+        }
+    }
+
+    private void rollback(final CommandSender sender, final String[] args) {
+        if (!sender.hasPermission("tyrian.rollback")) {
+            sender.sendMessage(Component.text("You are missing the permission tyrian.rollback", NamedTextColor.RED));
+            return;
+        }
+        final int minutes;
+        try {
+            minutes = args.length == 3 || args.length == 4 && args[3].equalsIgnoreCase("preview") ? Integer.parseInt(args[2]) : 0;
+        } catch (final NumberFormatException ex) {
+            sender.sendMessage(Component.text(args[2] + " is not a number", NamedTextColor.RED));
+            return;
+        }
+        if (minutes <= 0) {
+            sender.sendMessage(Component.text("Usage: /tyrian rollback <player> <minutes> [preview]", NamedTextColor.RED));
+            return;
+        }
+        final List<BlockLog.Change> found = Tyrian.blockLog().find(args[1], System.currentTimeMillis() - minutes * 60_000L);
+        if (found.isEmpty() || args.length == 4) {
+            sender.sendMessage(Component.text(args[1] + " changed " + found.size() + " blocks in the last " + minutes + " minutes", NamedTextColor.YELLOW));
+            return;
+        }
+        Command.broadcastCommandMessage(sender, "Rolling back " + found.size() + " changes by " + args[1]);
+        Tyrian.blockLog().rollback(found, (restored, skipped) -> sender.sendMessage(Component.text("Restored " + restored + " blocks, skipped " + skipped
+            + " that were changed again. Chest contents are not restored.", NamedTextColor.GREEN)));
     }
 
     private void operators(final CommandSender sender, final String[] args) {
@@ -105,6 +179,9 @@ public final class TyrianCommand extends Command {
         // A stolen operator account or a plugin must not be able to approve anyone.
         final String plugin = OpGuard.callingPlugin();
         if (!(sender instanceof ConsoleCommandSender) || plugin != null) {
+            if (plugin != null) {
+                Containment.reportSelfApproval(plugin);
+            }
             Alerts.send("Approval attempt refused", (plugin != null ? "Plugin " + plugin : sender.getName()) + " tried to " + action + " " + args[2]);
             sender.sendMessage(Component.text("Only the server console can do this", NamedTextColor.RED));
             return;
@@ -180,7 +257,7 @@ public final class TyrianCommand extends Command {
             return List.of();
         }
         final Stream<String> options = switch (args.length) {
-            case 1 -> Stream.of("status", "reload", "kb", "op", "testalert");
+            case 1 -> Stream.of("status", "reload", "kb", "op", "plugin", "firewall", "lag", "rollback", "testalert");
             case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("reset"))
                 : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
             default -> Stream.empty();

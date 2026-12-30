@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.bukkit.Bukkit;
@@ -27,9 +26,7 @@ public final class ApprovedOperators {
     private static final Logger LOGGER = LogUtils.getClassLogger();
     private static final String PATH = "security.op-guard.approved-operators";
     private static final Pattern UUID_PATTERN = Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
-    private static final long REPEAT_MILLIS = 60_000;
 
-    private static final Map<String, Long> LAST_ALERT = new ConcurrentHashMap<>();
     private static volatile Map<UUID, String> approved = Map.of();
     private static volatile boolean active;
     /** True during startup: the server may still read ops.json, but plugins cannot slip anyone in before {@link #load()}. */
@@ -100,7 +97,7 @@ public final class ApprovedOperators {
         for (final OfflinePlayer operator : Bukkit.getOperators()) {
             if (!approved.containsKey(operator.getUniqueId())) {
                 operator.setOp(false);
-                alert("Operator removed", describe(operator.getUniqueId(), operator.getName()) + " was operator without being approved");
+                Alerts.limited("Operator removed", describe(operator.getUniqueId(), operator.getName()) + " was operator without being approved");
             }
         }
     }
@@ -116,9 +113,10 @@ public final class ApprovedOperators {
         }
         final String target = OpGuard.describe(key);
         if (plugin != null) {
-            alert("Blocked plugin", plugin + " tried to give operator to " + target + ", who is not approved");
+            Containment.report(plugin, Containment.Evidence.UNAPPROVED_OP);
+            Alerts.limited("Blocked plugin", plugin + " tried to give operator to " + target + ", who is not approved");
         } else {
-            alert("Operator refused", target + " is not approved. To allow it, run in the console: tyrian op approve " + key);
+            Alerts.limited("Operator refused", target + " is not approved. To allow it, run in the console: tyrian op approve " + key);
         }
         return false;
     }
@@ -166,17 +164,6 @@ public final class ApprovedOperators {
 
     private static String describe(final UUID id, final String name) {
         return (name == null ? "unknown" : name) + " (" + id + ")";
-    }
-
-    /** A plugin that retries every tick must not flood Discord. */
-    private static void alert(final String title, final String message) {
-        final long now = System.currentTimeMillis();
-        final Long last = LAST_ALERT.put(title + message, now);
-        if (last == null || now - last > REPEAT_MILLIS) {
-            Alerts.send(title, message);
-        } else {
-            LAST_ALERT.put(title + message, last);
-        }
     }
 
     // ---- format: "uuid name" ----

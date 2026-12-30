@@ -196,6 +196,11 @@
          this.serverLevelData.setThundering(false, org.bukkit.event.weather.ThunderChangeEvent.Cause.SLEEP); // Paper - Add cause to Weather/ThunderChangeEvents
          // CraftBukkit start
          // If we stop due to everyone sleeping we should reset the weather duration to some other random value.
+@@ -1350,3 +_,3 @@
+         profilerFiller.incrementCounter("tickNonPassenger");
+-        final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity); // Paper - EAR 2
++        final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity) && com.tyrianplugins.tyrian.perf.DistantMobs.shouldTick(entity); // Paper - EAR 2 // Tyrian - idle mobs nobody is close to tick less often
+         if (isActive) { // Paper - EAR 2
 @@ -1954,7 +_,7 @@
          Explosion.BlockInteraction blockInteraction = switch (explosionInteraction) {
              case NONE -> Explosion.BlockInteraction.KEEP;

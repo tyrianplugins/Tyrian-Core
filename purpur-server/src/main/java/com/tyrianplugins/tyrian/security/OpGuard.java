@@ -29,12 +29,7 @@ public final class OpGuard {
     }
 
     public static void reload() {
-        final String configured = TyrianConfig.string("security.op-guard.mode").toLowerCase(Locale.ROOT);
-        mode = switch (configured) {
-            case "block", "alert" -> configured;
-            case "off", "false" -> "off"; // YAML reads an unquoted off as false
-            default -> "alert";
-        };
+        mode = TyrianConfig.mode("security.op-guard.mode", List.of("off", "alert", "block"), "alert");
         trusted = TyrianConfig.names("security.op-guard.trusted-plugins");
         guarded = TyrianConfig.names("security.op-guard.guarded-commands");
     }
@@ -53,11 +48,14 @@ public final class OpGuard {
         public V put(final String key, final V value) {
             if (!this.containsKey(key)) {
                 final String plugin = callingPlugin();
-                if (!ApprovedOperators.allows(key, plugin)) {
+                if (plugin != null && Containment.contained(plugin) || !ApprovedOperators.allows(key, plugin)) {
                     return null;
                 }
                 if (plugin != null && !"off".equals(mode) && !check(plugin, "gave operator to " + describe(key))) {
                     return null;
+                }
+                if (plugin != null) {
+                    Containment.rememberOperator(plugin, key);
                 }
             }
             return super.put(key, value);
@@ -75,7 +73,15 @@ public final class OpGuard {
 
     /** Hook in CraftServer#dispatchCommand. Returns false if the command must not run. */
     public static boolean allowDispatch(final CommandSender sender, final String commandLine) {
-        if ("off".equals(mode) || !(sender instanceof ConsoleCommandSender) ) {
+        final String plugin = sender instanceof ConsoleCommandSender ? callingPlugin() : null;
+        if (plugin == null) {
+            return true;
+        }
+        if (Containment.contained(plugin)) {
+            return false;
+        }
+        Containment.rememberCommand(plugin, commandLine);
+        if ("off".equals(mode)) {
             return true;
         }
         final String[] parts = RUN.split(commandLine);
@@ -83,7 +89,12 @@ public final class OpGuard {
         if (label.equals("op") || !guarded.contains(label) && !grantsEverything(label, commandLine)) {
             return true; // op itself is caught when it reaches the operator list
         }
-        return check(callingPlugin(), "ran as console: " + commandLine.trim());
+        final boolean everything = grantsEverything(label, commandLine);
+        final boolean allowed = check(plugin, "ran as console: " + commandLine.trim());
+        if (everything && !trusted.contains(plugin.toLowerCase(Locale.ROOT))) {
+            Containment.report(plugin, Containment.Evidence.WILDCARD);
+        }
+        return allowed;
     }
 
     /** LuckPerms: "lp user X permission set *", also with true or a context after it. */
@@ -105,7 +116,7 @@ public final class OpGuard {
     }
 
     private static boolean check(final String plugin, final String action) {
-        if (plugin == null || trusted.contains(plugin.toLowerCase(Locale.ROOT))) {
+        if (plugin == null || trusted.contains(plugin.toLowerCase(Locale.ROOT)) || Containment.trusted(plugin)) {
             return true;
         }
         final boolean block = "block".equals(mode);
@@ -117,9 +128,6 @@ public final class OpGuard {
     public static String callingPlugin() {
         final Optional<ClassLoader> loader = WALKER.walk(frames -> frames.map(frame -> frame.getDeclaringClass().getClassLoader())
             .filter(ConfiguredPluginClassLoader.class::isInstance).findFirst());
-        return loader.map(found -> {
-            final var plugin = ((ConfiguredPluginClassLoader) found).getPlugin();
-            return plugin == null ? "A plugin that is still loading" : plugin.getName();
-        }).orElse(null);
+        return loader.map(found -> ((ConfiguredPluginClassLoader) found).getConfiguration().getName()).orElse(null);
     }
 }

@@ -5,7 +5,7 @@
 
 [![Build](https://github.com/tyrianplugins/Tyrian-Core/actions/workflows/build.yml/badge.svg)](https://github.com/tyrianplugins/Tyrian-Core/actions/workflows/build.yml)
 
-**[Download the latest release](https://github.com/tyrianplugins/Tyrian-Core/releases/latest)**
+**[Download the latest release](https://github.com/tyrianplugins/Tyrian-Core/releases/latest)** · **[Changelog](CHANGELOG.md)**
 
 </div>
 
@@ -38,13 +38,20 @@ To build locally: JDK 21, then `./gradlew applyAllPatches`, then `./gradlew crea
 | | Rod, snowball and egg knockback; no ender pearl cooldown | on |
 | | 1.8 Strength potions | off |
 | Performance | Idle mobs reuse line-of-sight results | every 3 ticks |
+| | Idle mobs far from players tick half as often under load | on |
 | | Load governor: lowers simulation distance and mob caps above 42 ms per tick, restores them later | on |
-| Security | Plugin jars are scanned before any of their code runs | on |
+| Security | Plugin firewall: logs every host a plugin contacts, blocks known malware | log |
+| | Players' IP addresses are hidden from plugins that do not need them | on |
+| | Plugins cannot look up the server's own IP or start programs | on |
+| | Containment: a caught backdoor is disabled, quarantined and undone | on |
+| | Plugin jars are scanned before any of their code runs | on |
 | | Known malware is moved to `plugins/.tyrian-quarantine` | on |
 | | Warning when a jar changed but its version did not | on |
 | | Op guard: reports (or blocks) plugins that give operator, whichever way they do it | alert |
 | | Operator approval: only approved players can be operator, every approval sends an alert | on |
 | | Discord webhook alerts | not set |
+| Anti-grief | Block log with rollback, alerts for mass destruction | on |
+| | Limits for new players, explosion protection | off |
 | Quality of life | Double doors open together, hotbar refill, durability warning, death location | on |
 | | Tree feller, fast leaf decay | off |
 | Gameplay | Combat tag, soup healing, right-click harvest, player head drops | off |
@@ -57,6 +64,10 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 |---|---|
 | `/tyrian status` | Tick time, load level, active modules |
 | `/tyrian reload` | Reloads `tyrian.yml` |
+| `/tyrian firewall [plugin]` | Which plugin contacted which host |
+| `/tyrian lag` | The most crowded chunks |
+| `/tyrian rollback <player> <minutes> [preview]` | Undoes a player's block changes |
+| `tyrian plugin restore <plugin>` | Puts a contained plugin back, **console only** |
 | `/tyrian op list` | Approved operators |
 | `tyrian op approve <player>` / `revoke <player>` | Changes the list, **console only** |
 | `/tyrian testalert` | Sends a test alert to the console, staff and Discord |
@@ -64,7 +75,28 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian kb <name> <value>` | Changes and saves one value |
 | `/tyrian kb reset` | Back to 1.8 values |
 
-`tyrian.command` and `tyrian.alerts` (operators), `tyrian.combat.bypass` (nobody).
+`tyrian.command`, `tyrian.alerts`, `tyrian.rollback` and `tyrian.grief.bypass` (operators), `tyrian.combat.bypass` (nobody).
+
+## Containment
+
+A plugin is contained at 10 points (`security.containment.score`). Its jar scan score counts, plus once for each thing it does:
+
+| Points | What the plugin did |
+|---|---|
+| 10 | Contacted a known malware address, or tried to approve an operator |
+| 7 | Tried to make an unapproved player operator, or gave `*` through the console |
+| 5 | Tried to start a program |
+| 2 | Tried to look up the server's own IP address |
+
+It is then cut off from the network and the console at once. In the next tick it is disabled, its jar goes to `plugins/.tyrian-quarantine`, and its operators, permissions, whitelist and ban changes and LuckPerms grants are undone. Plugin jars it changed are restored from `plugins/.tyrian-backup`.
+
+**What cannot be undone:** items, money, world changes, files other than plugin jars, and anything that was already sent out. If a backdoor was caught, change your passwords and check the machine.
+
+**Limits:** the checks are built into plugin code as it loads. A plugin runs inside the same Java process as the server, so malware written specifically against Tyrian can get around them. Player IPs can still be read through Minecraft's internal code.
+
+## Anti-grief
+
+`/tyrian rollback Steve 30` undoes what Steve changed in the last 30 minutes, newest first. Blocks that somebody else changed afterwards are skipped. Contents of chests are not restored, and neither are liquids that flowed or fire that spread. Add `preview` to only count.
 
 ## Operator approval
 
@@ -96,6 +128,10 @@ A report is a reason to look closer, not a verdict: big legitimate plugins can r
 - Swords carry a small item component while blocking is on. It is removed again when the sword is in a player's inventory in a world with modern combat, or after blocking is turned off.
 - Protection enchantments, Resistance and golden apples keep their 1.21 behaviour.
 - Do not report problems to Purpur or Paper unless they also happen on their unmodified jars.
+
+## Changing the core
+
+Add a section at the top of [CHANGELOG.md](CHANGELOG.md) for every change. The build checks this, and the section becomes the release text. Changes to texts or images alone do not create a release.
 
 ## Where things are
 

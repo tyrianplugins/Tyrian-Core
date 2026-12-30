@@ -67,6 +67,22 @@ public final class Alerts {
         }
     }
 
+    private static final long REPEAT_MILLIS = 60_000;
+    private static final java.util.Map<String, Long> LAST = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Like send, but the same alert at most once per minute. A plugin that retries every tick must not flood Discord. */
+    static void limited(final String title, final String message) {
+        final long now = System.currentTimeMillis();
+        final Long last = LAST.get(title + message);
+        if (last == null || now - last > REPEAT_MILLIS) {
+            if (LAST.size() > 1000) {
+                LAST.clear();
+            }
+            LAST.put(title + message, now);
+            send(title, message);
+        }
+    }
+
     static String payload(final String title, final String message) {
         final JsonObject embed = new JsonObject();
         embed.addProperty("title", cut(title, 250));
@@ -89,7 +105,7 @@ public final class Alerts {
 
     private static synchronized HttpClient client() {
         if (client == null) {
-            client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(5)).build();
         }
         return client;
     }

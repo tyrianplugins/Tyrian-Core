@@ -122,6 +122,58 @@ public class TyrianTestSuite {
     }
 
     @Test
+    void firewallHosts() throws Exception {
+        final Class<?> firewall = Class.forName("com.tyrianplugins.tyrian.security.Firewall");
+        final Method matches = firewall.getDeclaredMethod("matches", String.class, java.util.List.class);
+        final Method local = firewall.getDeclaredMethod("isLocal", String.class);
+        matches.setAccessible(true);
+        local.setAccessible(true);
+        assertEquals(true, matches.invoke(null, "api.github.com", java.util.List.of("github.com")));
+        assertEquals(false, matches.invoke(null, "evilgithub.com", java.util.List.of("github.com")));
+        assertEquals(false, matches.invoke(null, "github.com.evil.net", java.util.List.of("github.com")));
+        for (final String host : new String[]{"localhost", "mysql", "127.0.0.1", "192.168.1.5", "10.0.0.2", "::1", "fd00::1"}) {
+            assertEquals(true, local.invoke(null, host));
+        }
+        for (final String host : new String[]{"example.com", "8.8.8.8", "2001:4860:4860::8888"}) {
+            assertEquals(false, local.invoke(null, host));
+        }
+    }
+
+    @Test
+    void consoleCommandsCanBeUndone() throws Exception {
+        final Method inverse = Class.forName("com.tyrianplugins.tyrian.security.Containment").getDeclaredMethod("inverse", String.class);
+        inverse.setAccessible(true);
+        assertEquals("minecraft:whitelist remove Bob", inverse.invoke(null, "whitelist add Bob"));
+        assertEquals("lp user Bob permission unset *", inverse.invoke(null, "/lp user Bob permission set * true"));
+        assertEquals("lp user Bob parent remove admin", inverse.invoke(null, "luckperms user Bob parent add admin"));
+        assertEquals("minecraft:pardon Bob", inverse.invoke(null, "ban Bob bad guy"));
+        assertEquals(null, inverse.invoke(null, "say hello"));
+    }
+
+    @Test
+    void standInAddresses() throws Exception {
+        final Method standIn = Class.forName("com.tyrianplugins.tyrian.security.IpPrivacy").getDeclaredMethod("standIn", java.net.InetAddress.class);
+        standIn.setAccessible(true);
+        final java.net.InetAddress real = java.net.InetAddress.getByName("203.0.113.7");
+        final java.net.InetAddress other = java.net.InetAddress.getByName("203.0.113.8");
+        assertEquals(standIn.invoke(null, real), standIn.invoke(null, real));
+        assertFalse(standIn.invoke(null, real).equals(standIn.invoke(null, other)));
+        assertFalse(standIn.invoke(null, real).equals(real));
+    }
+
+    @Test
+    void transformerRedirectsCalls() {
+        final byte[] before = type("a/Main", "https://discord.com/api/webhooks/1/x"); // calls Runtime.exec
+        final byte[] after = com.tyrianplugins.tyrian.security.PluginTransformer.transform(before);
+        final String text = new String(after, StandardCharsets.ISO_8859_1);
+        assertTrue(text.contains("com/tyrianplugins/tyrian/security/Hooks"));
+        final byte[] harmless = type("a/Main", null);
+        assertTrue(com.tyrianplugins.tyrian.security.PluginTransformer.transform(harmless) == harmless);
+        final byte[] garbage = {1, 2, 3};
+        assertTrue(com.tyrianplugins.tyrian.security.PluginTransformer.transform(garbage) == garbage);
+    }
+
+    @Test
     void wildcardGrants() throws Exception {
         final Method grants = OpGuard.class.getDeclaredMethod("grantsEverything", String.class, String.class);
         grants.setAccessible(true);

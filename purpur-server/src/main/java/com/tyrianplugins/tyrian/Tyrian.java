@@ -6,13 +6,20 @@ import com.tyrianplugins.tyrian.combat.LegacyCombat;
 import com.tyrianplugins.tyrian.command.TyrianCommand;
 import com.tyrianplugins.tyrian.gameplay.CombatTag;
 import com.tyrianplugins.tyrian.gameplay.GameplayListener;
+import com.tyrianplugins.tyrian.grief.BlockLog;
+import com.tyrianplugins.tyrian.grief.GriefGuard;
+import com.tyrianplugins.tyrian.perf.DistantMobs;
 import com.tyrianplugins.tyrian.perf.LoadGovernor;
 import com.tyrianplugins.tyrian.perf.SensingThrottle;
 import com.tyrianplugins.tyrian.qol.QolListener;
 import com.tyrianplugins.tyrian.qol.Trees;
 import com.tyrianplugins.tyrian.security.Alerts;
 import com.tyrianplugins.tyrian.security.ApprovedOperators;
+import com.tyrianplugins.tyrian.security.Containment;
+import com.tyrianplugins.tyrian.security.Firewall;
+import com.tyrianplugins.tyrian.security.IpPrivacy;
 import com.tyrianplugins.tyrian.security.OpGuard;
+import com.tyrianplugins.tyrian.security.PluginScanner;
 import org.bukkit.Bukkit;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.PluginManager;
@@ -23,6 +30,7 @@ public final class Tyrian {
 
     private static final Logger LOGGER = LogUtils.getClassLogger();
     private static LoadGovernor governor;
+    private static BlockLog blockLog;
 
     private Tyrian() {
     }
@@ -40,11 +48,17 @@ public final class Tyrian {
 
         Bukkit.getScheduler().runTask(TyrianPlugin.INSTANCE, ApprovedOperators::load); // first task, so it runs before any plugin task
         final CombatTag combatTag = new CombatTag();
+        Containment.start();
+        if (blockLog == null) {
+            blockLog = new BlockLog();
+            blockLog.loadFiles();
+        }
         final PluginManager plugins = Bukkit.getPluginManager();
         plugins.registerEvents(new CombatListener(), TyrianPlugin.INSTANCE);
         plugins.registerEvents(new GameplayListener(), TyrianPlugin.INSTANCE);
         plugins.registerEvents(combatTag, TyrianPlugin.INSTANCE);
         plugins.registerEvents(new QolListener(), TyrianPlugin.INSTANCE);
+        plugins.registerEvents(new GriefGuard(blockLog), TyrianPlugin.INSTANCE);
         plugins.registerEvents(new Trees(), TyrianPlugin.INSTANCE);
 
         if (governor != null) {
@@ -54,6 +68,7 @@ public final class Tyrian {
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, governor, 600L, 100L);
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, combatTag, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, ApprovedOperators::sweep, 100L, 100L);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, () -> blockLog.flush(false), 100L, 100L);
 
         Bukkit.getOnlinePlayers().forEach(CombatListener::refresh);
         LOGGER.info("Tyrian ready. 1.8 combat: {}, load governor: {}, op guard: {}",
@@ -79,10 +94,27 @@ public final class Tyrian {
         SensingThrottle.interval = TyrianConfig.integer("performance.idle-mob-sight-interval", 1, 20);
         OpGuard.reload();
         Alerts.reload();
+        Containment.reload();
+        Firewall.reload();
+        IpPrivacy.reload();
+        PluginScanner.reload();
+        DistantMobs.reload();
+        GriefGuard.reload();
         CombatTag.reload();
         GameplayListener.reload();
         QolListener.reload();
         Trees.reload();
+    }
+
+    /** Hook in the server's shutdown. */
+    public static void stop() {
+        if (blockLog != null) {
+            blockLog.flush(true);
+        }
+    }
+
+    public static BlockLog blockLog() {
+        return blockLog;
     }
 
     public static LoadGovernor governor() {

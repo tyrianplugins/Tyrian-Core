@@ -135,6 +135,12 @@ public final class TyrianConfig {
         return value == null ? "" : value;
     }
 
+    /** One of a few words. YAML turns an unquoted off into false, so that is accepted too. */
+    public static String mode(final String path, final List<String> options, final String fallback) {
+        final String value = string(path).trim().toLowerCase(Locale.ROOT);
+        return value.equals("false") ? "off" : options.contains(value) ? value : fallback;
+    }
+
     public static List<String> list(final String path) {
         return get().getStringList(path);
     }

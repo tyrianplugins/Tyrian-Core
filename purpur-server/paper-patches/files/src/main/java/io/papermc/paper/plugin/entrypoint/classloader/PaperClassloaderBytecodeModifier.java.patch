@@ -1,0 +1,10 @@
+--- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperClassloaderBytecodeModifier.java
++++ b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperClassloaderBytecodeModifier.java
+@@ -7,6 +_,6 @@
+ 
+     @Override
+     public byte[] modify(PluginMeta configuration, byte[] bytecode) {
+-        return io.papermc.paper.pluginremap.reflect.ReflectionRemapper.processClass(bytecode);
++        return io.papermc.paper.pluginremap.reflect.ReflectionRemapper.processClass(com.tyrianplugins.tyrian.security.PluginTransformer.transform(bytecode)); // Tyrian - plugin security
+     }
+ }

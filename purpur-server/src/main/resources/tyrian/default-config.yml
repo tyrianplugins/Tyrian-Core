@@ -57,6 +57,16 @@ combat:
       extra-vertical: 0.1
 
 performance:
+  # Idle mobs that no player is close to tick only every few ticks. Mobs that fight, fall, swim,
+  # carry something or are on a lead always tick normally.
+  distant-mobs:
+    enabled: true
+    # Blocks to the nearest player.
+    distance: 32
+    tick-interval: 2
+    # true = only while the load governor is at level 1 or higher.
+    only-under-load: true
+
   # Mobs without a target reuse their line-of-sight results for this many ticks.
   # 1 = vanilla. Mobs that are fighting always check every tick.
   idle-mob-sight-interval: 3
@@ -77,6 +87,37 @@ performance:
     ignored-worlds: []
 
 security:
+  # Plugins that every check below ignores, for example one that was contained by mistake.
+  trusted-plugins: []
+
+  # When a plugin is caught, disable it, quarantine its jar and undo what it did: operators, permissions,
+  # whitelist, bans and LuckPerms grants it made through the console, and other jars it changed.
+  containment:
+    enabled: true
+    # Points needed: the jar's scan score plus what the plugin did. See the README.
+    score: 10
+    # Keeps a copy of every plugin jar in plugins/.tyrian-backup to repair infected ones.
+    jar-backup: true
+
+  # Which hosts plugins connect to. Written to logs/tyrian-firewall.log, see also /tyrian firewall
+  firewall:
+    # "off", "log" or "block". block = only the allowed hosts below. Known malware is blocked unless off.
+    mode: "log"
+    # A name also covers its subdomains.
+    allowed-hosts: ["mojang.com", "minecraftservices.com", "minecraft.net", "papermc.io", "purpurmc.org", "spigotmc.org", "spiget.org", "bukkit.org", "modrinth.com", "github.com", "githubusercontent.com", "bstats.org", "luckperms.net", "lucko.me", "geysermc.org", "maven.org", "discord.com", "discord.gg"]
+    blocked-hosts: []
+    # Stops plugins from asking a website for this server's own public IP address.
+    block-server-ip-lookup: true
+
+  # Plugins see a stand-in instead of players' real IP addresses.
+  ip-privacy:
+    enabled: true
+    # Plugins that need real addresses: bans, anti-cheat, login and proxy plugins.
+    trusted-plugins: ["LiteBans", "AdvancedBan", "LibertyBans", "Essentials", "AuthMe", "nLogin", "OpeNLogin", "FastLogin", "SkinsRestorer", "ViaVersion", "ViaBackwards", "ViaRewind", "Geyser-Spigot", "floodgate", "ProtocolLib", "packetevents", "GrimAC", "Vulcan", "Matrix", "NoCheatPlus", "TCPShield", "BungeeGuard", "Plan"]
+
+  # What to do when a plugin starts a program on this machine: "off", "alert" or "block".
+  process-guard: "block"
+
   plugin-scanner:
     # Scans plugin jars BEFORE they load. Changes here need a restart.
     enabled: true
@@ -127,6 +168,25 @@ gameplay:
   # Chance (0.0 - 1.0) that a player killed by a player drops their head.
   player-head-drop-chance: 0.0
 
+anti-grief:
+  # Remembers who changed which block, for /tyrian rollback <player> <minutes>
+  block-log:
+    enabled: true
+    # Changes kept in memory for rollbacks (roughly 300 bytes each).
+    max-changes: 200000
+    # Files in tyrian-blocklog older than this are deleted.
+    keep-days: 7
+  # Alerts when a player removes this many blocks placed by others within a minute. 0 = off
+  detector:
+    blocks-per-minute: 40
+    # "alert", or "stop" to also block building for a while.
+    action: "alert"
+    stop-minutes: 10
+  # Players need this much playtime before they can use TNT, lava, fire, crystals and wither skulls. 0 = off
+  new-player-minutes: 0
+  # Explosions of these entities do not break blocks, for example ["creeper", "tnt", "end_crystal"]
+  no-block-damage-from: []
+
 # Quality of life. Every feature has its own switch.
 qol:
   # Opens both halves of a double door together.
@@ -146,6 +206,8 @@ qol:
   fast-leaf-decay: false
 
 messages:
+  grief-stopped: "<red>Building is blocked for you at the moment"
+  grief-new-player: "<red>You can use this in <minutes> minutes of playtime"
   death-location: "<gray>You died at <white><x> <y> <z></white> in <white><world>"
   durability-low: "<gold><item>: <left> uses left"
   combat-tagged: "<red>In combat: <seconds>s"

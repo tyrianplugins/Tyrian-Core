@@ -21,6 +21,14 @@
  
          CraftRegistry.setMinecraftRegistry(console.registryAccess());
  
+@@ -609,6 +_,7 @@
+     }
+ 
+     public void disablePlugins() {
++        com.tyrianplugins.tyrian.Tyrian.stop(); // Tyrian - save the block log
+         this.pluginManager.disablePlugins();
+     }
+ 
 @@ -924,6 +_,7 @@
          Preconditions.checkArgument(rawSender != null, "sender cannot be null");
          Preconditions.checkArgument(commandLine != null, "commandLine cannot be null");

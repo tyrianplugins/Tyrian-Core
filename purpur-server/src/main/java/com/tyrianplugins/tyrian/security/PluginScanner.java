@@ -8,14 +8,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,7 +42,7 @@ import org.slf4j.Logger;
 public final class PluginScanner {
 
     /** Raise when rules change, so cached verdicts are thrown away. */
-    static final int RULES = 1;
+    static final int RULES = 2;
     static final String QUARANTINE = ".tyrian-quarantine";
     private static final String CACHE = ".tyrian-scan.tsv";
     private static final Logger LOGGER = LogUtils.getClassLogger();
@@ -47,6 +50,9 @@ public final class PluginScanner {
     private static final int MAX_ENTRY = 32 * 1024 * 1024;
     private static final long MAX_TOTAL = 1024L * 1024 * 1024;
     private static final int MAX_NESTING = 3;
+    private static final String BLOCKLIST = "blocked.txt";
+    private static final String BACKUP = ".tyrian-backup";
+    private static final Pattern NAME = Pattern.compile("(?m)^name:\\s*['\"]?([^'\"\\r\\n#]+)");
     private static final Pattern VERSION = Pattern.compile("(?m)^version:\\s*['\"]?([^'\"\\r\\n]+)");
 
     /**
@@ -67,11 +73,15 @@ public final class PluginScanner {
         "com/thiccindustries/debugger/", "Thicc Industries backdoor"
     );
 
-    public record Verdict(String hash, String version, int score, String malware, List<String> findings) {
+    public record Verdict(String hash, String plugin, String version, int score, String malware, List<String> findings) {
     }
 
-    private record Cached(String hash, String version, int rules, int score, String findings) {
+    private record Cached(String hash, String plugin, String version, int rules, int score, String findings) {
     }
+
+    /** Jars as they were when the server started, by file name. */
+    private static volatile Map<String, Cached> loaded = Map.of();
+    private static volatile Path pluginDirectory = Path.of("plugins");
 
     private PluginScanner() {
     }
@@ -79,10 +89,16 @@ public final class PluginScanner {
     /** Hook in PluginInitializerManager#load, before jars are opened. Must never stop the server from starting. */
     public static void beforePluginLoad(final Path plugins, final Path updates) {
         try {
+            pluginDirectory = plugins;
+            Alerts.reload();
+            Containment.reload();
+            Firewall.reload();
+            Firewall.install();
+            IpPrivacy.reload();
+            reload();
             if (!TyrianConfig.bool("security.plugin-scanner.enabled")) {
                 return;
             }
-            Alerts.reload();
             if (updates != null) {
                 scanDirectory(updates, false);
             }
@@ -107,10 +123,16 @@ public final class PluginScanner {
             jars = files.filter(path -> path.getFileName().toString().endsWith(".jar") && Files.isRegularFile(path)).sorted().toList();
         }
 
+        final Set<String> blocked = track ? blockedHashes(directory) : Set.of();
         final long start = System.nanoTime();
         for (final Path jar : jars) {
             final String name = jar.getFileName().toString();
             final String hash = sha256(jar);
+            if (blocked.contains(hash)) {
+                moveToQuarantine(directory, jar);
+                Alerts.send("Blocked plugin", name + " was contained earlier and is not loaded. If that was a mistake: tyrian plugin restore <plugin>");
+                continue;
+            }
             final Cached old = before.get(name);
             if (old != null && old.hash.equals(hash) && old.rules == RULES) {
                 if (old.score >= reportScore) {
@@ -123,8 +145,7 @@ public final class PluginScanner {
             final Verdict verdict = scan(jar, hash);
             scanned.put(name, verdict);
             if (verdict.malware != null && TyrianConfig.bool("security.plugin-scanner.quarantine-known-malware")) {
-                final Path target = Files.createDirectories(directory.resolve(QUARANTINE)).resolve(name + ".blocked");
-                Files.move(jar, target, StandardCopyOption.REPLACE_EXISTING);
+                final Path target = moveToQuarantine(directory, jar);
                 Alerts.send("Known malware quarantined", name + " matches " + verdict.malware + ". Moved to " + target
                     + ". It may have infected other jars: replace every plugin with a fresh download and change your passwords.");
                 continue;
@@ -139,15 +160,141 @@ public final class PluginScanner {
                 Alerts.send("Plugin jar changed", name + " has different content but still says version " + verdict.version
                     + ". Fine if you replaced it yourself, otherwise treat it as infected.");
             }
-            after.put(name, new Cached(hash, verdict.version, RULES, verdict.score, String.join("; ", verdict.findings)));
+            after.put(name, new Cached(hash, verdict.plugin, verdict.version, RULES, verdict.score, String.join("; ", verdict.findings)));
         }
-        if (track && !after.equals(before)) {
-            writeCache(cacheFile, after);
+        if (track) {
+            if (!after.equals(before)) {
+                writeCache(cacheFile, after);
+            }
+            loaded = Map.copyOf(after);
+            backup(directory, after);
         }
         if (!scanned.isEmpty()) {
             LOGGER.info("Scanned {} new or changed plugin jars in {} ms", scanned.size(), (System.nanoTime() - start) / 1_000_000);
         }
         return scanned;
+    }
+
+    public static void reload() {
+        ProcessGuard.reload();
+    }
+
+    // ---- quarantine and backup ----
+
+    /** Points of the jar a plugin came from. */
+    static int scoreOf(final String plugin) {
+        return loaded.values().stream().filter(jar -> jar.plugin.equalsIgnoreCase(plugin)).mapToInt(Cached::score).max().orElse(0);
+    }
+
+    private static Path moveToQuarantine(final Path directory, final Path jar) throws IOException {
+        final Path target = Files.createDirectories(directory.resolve(QUARANTINE)).resolve(jar.getFileName() + ".blocked");
+        return Files.move(jar, target, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static Set<String> blockedHashes(final Path directory) throws IOException {
+        final Path list = directory.resolve(QUARANTINE).resolve(BLOCKLIST);
+        final Set<String> hashes = new HashSet<>();
+        if (Files.exists(list)) {
+            for (final String line : Files.readAllLines(list)) {
+                hashes.add(line.split(" ", 2)[0]);
+            }
+        }
+        return hashes;
+    }
+
+    /** Takes a running plugin's jar away and makes sure that it never loads again. Returns where it went, or null if there is no jar. */
+    static Path quarantine(final String plugin) throws IOException {
+        for (final Map.Entry<String, Cached> entry : loaded.entrySet()) {
+            if (!entry.getValue().plugin.equalsIgnoreCase(plugin)) {
+                continue;
+            }
+            final Path folder = Files.createDirectories(pluginDirectory.resolve(QUARANTINE));
+            Files.writeString(folder.resolve(BLOCKLIST), entry.getValue().hash + " " + entry.getValue().plugin + System.lineSeparator(),
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            final Path jar = pluginDirectory.resolve(entry.getKey());
+            if (!Files.exists(jar)) {
+                return null;
+            }
+            try {
+                return moveToQuarantine(pluginDirectory, jar);
+            } catch (final IOException ex) {
+                // Windows locks jars in use. The block list moves it on the next start.
+                LOGGER.warn("{} is still in use and will be moved on the next start", jar);
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** Console command. Puts a quarantined jar back for the next start. */
+    public static boolean restore(final String plugin) throws IOException {
+        final Path folder = pluginDirectory.resolve(QUARANTINE);
+        if (!Files.isDirectory(folder)) {
+            return false;
+        }
+        boolean found = false;
+        final List<Path> jars;
+        try (Stream<Path> files = Files.list(folder)) {
+            jars = files.filter(path -> path.toString().endsWith(".jar.blocked")).toList();
+        }
+        for (final Path jar : jars) {
+            final String hash = sha256(jar);
+            if (scan(jar, hash).plugin.equalsIgnoreCase(plugin)) {
+                final String name = jar.getFileName().toString();
+                Files.move(jar, pluginDirectory.resolve(name.substring(0, name.length() - ".blocked".length())));
+                final Path list = folder.resolve(BLOCKLIST);
+                if (Files.exists(list)) {
+                    Files.write(list, Files.readAllLines(list).stream().filter(line -> !line.startsWith(hash)).toList());
+                }
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    /** Keeps one clean copy per jar, so an infected one can be put back. */
+    private static void backup(final Path directory, final Map<String, Cached> jars) throws IOException {
+        if (!TyrianConfig.bool("security.containment.jar-backup")) {
+            return;
+        }
+        final Path folder = Files.createDirectories(directory.resolve(BACKUP));
+        final Set<String> wanted = new HashSet<>();
+        for (final Map.Entry<String, Cached> entry : jars.entrySet()) {
+            final Path copy = folder.resolve(entry.getValue().hash);
+            wanted.add(entry.getValue().hash);
+            if (!Files.exists(copy)) {
+                final Path unfinished = folder.resolve("unfinished");
+                Files.copy(directory.resolve(entry.getKey()), unfinished, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(unfinished, copy, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        try (Stream<Path> files = Files.list(folder)) {
+            for (final Path file : files.filter(path -> !wanted.contains(path.getFileName().toString())).toList()) {
+                Files.delete(file);
+            }
+        }
+    }
+
+    /**
+     * Puts back jars whose content changed since the start although their version did not, which is how malware
+     * spreads. A jar with a new version is an update by the owner and stays.
+     */
+    static List<String> restoreTampered() throws IOException {
+        final List<String> restored = new ArrayList<>();
+        for (final Map.Entry<String, Cached> entry : loaded.entrySet()) {
+            final Path jar = pluginDirectory.resolve(entry.getKey());
+            final Path copy = pluginDirectory.resolve(BACKUP).resolve(entry.getValue().hash);
+            if (!Files.exists(jar) || !Files.exists(copy)) {
+                continue;
+            }
+            final String hash = sha256(jar);
+            if (!hash.equals(entry.getValue().hash) && scan(jar, hash).version.equals(entry.getValue().version) && sha256(copy).equals(entry.getValue().hash)) {
+                moveToQuarantine(pluginDirectory, jar);
+                Files.copy(copy, jar);
+                restored.add(entry.getKey());
+            }
+        }
+        return restored;
     }
 
     // ---- scanning ----
@@ -173,6 +320,7 @@ public final class PluginScanner {
     private static final class Collector {
         private final Map<String, Integer> scores = new LinkedHashMap<>();
         private final Map<String, String> texts = new LinkedHashMap<>();
+        private String plugin = "";
         private String version = "";
         private String malware;
         private long total;
@@ -185,7 +333,7 @@ public final class PluginScanner {
 
         Verdict verdict(final String hash) {
             final int score = this.scores.values().stream().mapToInt(Integer::intValue).sum() + (this.malware != null ? 100 : 0);
-            return new Verdict(hash, this.version, score, this.malware, new ArrayList<>(this.texts.values()));
+            return new Verdict(hash, this.plugin, this.version, score, this.malware, new ArrayList<>(this.texts.values()));
         }
 
         boolean full() {
@@ -222,9 +370,14 @@ public final class PluginScanner {
                 }
                 this.nested(data, depth + 1);
             } else if (depth == 0 && (name.equals("plugin.yml") || name.equals("paper-plugin.yml"))) {
-                final Matcher matcher = VERSION.matcher(new String(data, StandardCharsets.UTF_8));
-                if (matcher.find()) {
-                    this.version = matcher.group(1).trim();
+                final String text = new String(data, StandardCharsets.UTF_8);
+                final Matcher nameLine = NAME.matcher(text);
+                if (nameLine.find()) {
+                    this.plugin = nameLine.group(1).trim();
+                }
+                final Matcher versionLine = VERSION.matcher(text);
+                if (versionLine.find()) {
+                    this.version = versionLine.group(1).trim();
                 }
             }
         }
@@ -340,9 +493,9 @@ public final class PluginScanner {
         }
         try {
             for (final String line : Files.readAllLines(file)) {
-                final String[] parts = line.split("\t", 6);
-                if (parts.length == 6) {
-                    cache.put(parts[0], new Cached(parts[1], parts[2], Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), parts[5]));
+                final String[] parts = line.split("\t", 7);
+                if (parts.length == 7) {
+                    cache.put(parts[0], new Cached(parts[1], parts[2], parts[3], Integer.parseInt(parts[4]), Integer.parseInt(parts[5]), parts[6]));
                 }
             }
         } catch (final IOException | NumberFormatException ex) {
@@ -354,7 +507,7 @@ public final class PluginScanner {
 
     private static void writeCache(final Path file, final Map<String, Cached> cache) throws IOException {
         final List<String> lines = new ArrayList<>();
-        cache.forEach((name, c) -> lines.add(String.join("\t", clean(name), c.hash, clean(c.version), String.valueOf(c.rules), String.valueOf(c.score), clean(c.findings))));
+        cache.forEach((name, c) -> lines.add(String.join("\t", clean(name), c.hash, clean(c.plugin), clean(c.version), String.valueOf(c.rules), String.valueOf(c.score), clean(c.findings))));
         Files.write(file, lines);
     }
 
