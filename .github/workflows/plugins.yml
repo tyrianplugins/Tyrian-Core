@@ -20,7 +20,9 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            25
+            21
       - uses: gradle/actions/setup-gradle@v5
       - name: Build
         run: |
@@ -29,4 +31,4 @@ jobs:
           bash ./gradlew createMojmapPaperclipJar
           mkdir -p out && cp "$(ls purpur-server/build/libs/*paperclip*.jar | head -n 1)" out/tyrian.jar
       - name: Start with popular plugins
-        run: bash scripts/plugin-check/check.sh out/tyrian.jar
+        run: JAVA=$JAVA_HOME_25_X64/bin/java bash scripts/plugin-check/check.sh out/tyrian.jar

@@ -11,7 +11,7 @@ for slug in luckperms viaversion viabackwards worldedit worldguard coreprotect s
 done
 printf 'online-mode=false\nserver-ip=127.0.0.1\nview-distance=3\nsimulation-distance=3\nlevel-type=minecraft\\:flat\n' > server.properties
 mkfifo console
-timeout 600 java -Xmx4G -Dcom.mojang.eula.agree=true -jar "$jar" --nogui < console > server.log 2>&1 &
+timeout 600 "${JAVA:-java}" -Xmx4G -Dcom.mojang.eula.agree=true -jar "$jar" --nogui < console > server.log 2>&1 &
 server=$!
 exec 3> console
 for _ in $(seq 1 240); do grep -q 'Done (' server.log && break; kill -0 $server 2>/dev/null || break; sleep 2; done
@@ -21,8 +21,10 @@ for name in $(grep -oE 'Loading server plugin [A-Za-z0-9_-]+' server.log | awk '
 sleep 3
 echo stop >&3; exec 3>&-
 wait $server || true
+unzip -l plugins/viaversion.jar | head -20
 grep -E 'got |Security\]|Firewall\]|Tyrian|contained|plugin list' server.log || true
 sed -n '/tyrian plugin list\|^\[.*\]: [0-9]\+  /p' server.log
 echo '--- full log ---'; cat server.log
+echo '--- could not load ---'; grep -E "Could not load|Error occurred while enabling" server.log | cut -c1-250 || true
 grep -q 'Done (' server.log
 ! grep -E 'Suspicious plugin jar|malware|Backdoor contained|Blocked plugin' server.log

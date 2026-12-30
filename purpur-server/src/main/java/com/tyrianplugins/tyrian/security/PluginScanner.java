@@ -56,6 +56,7 @@ public final class PluginScanner {
     private static final Pattern NAME = Pattern.compile("(?m)^name:\\s*['\"]?([^'\"\\r\\n#]+)");
     private static final Pattern VERSION = Pattern.compile("(?m)^version:\\s*['\"]?([^'\"\\r\\n]+)");
 
+    private static final int ORDINARY_LIMIT = 2;
     private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/]+={0,2}");
     private static final Pattern BARE_URL = Pattern.compile("https?://(?!127\\.|0\\.|10\\.|192\\.168\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.|169\\.254\\.)\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}(?![\\d.])");
     /** IllIlIIl and names outside of the usual alphabet. Short names such as a, b, c are ordinary shrinking. */
@@ -336,6 +337,7 @@ public final class PluginScanner {
         private String malware;
         private long total;
         private int confusing;
+        private int ordinary;
         private String confusingExample = "";
 
         /** Each rule counts once per jar, so a big plugin does not score higher just for being big. */
@@ -353,7 +355,7 @@ public final class PluginScanner {
 
         Verdict verdict(final String hash) {
             final List<String> findings = this.findings();
-            final int score = this.scores.values().stream().mapToInt(Integer::intValue).sum() + (this.malware != null ? 100 : 0);
+            final int score = this.scores.values().stream().mapToInt(Integer::intValue).sum() + (this.malware != null ? 100 : 0) - Math.max(0, this.ordinary - ORDINARY_LIMIT);
             return new Verdict(hash, this.plugin, this.version, score, this.malware, findings);
         }
 
@@ -396,7 +398,7 @@ public final class PluginScanner {
                 this.type(data);
             } else if (magic == 0x504B0304 && depth < MAX_NESTING) {
                 if (!name.endsWith(".jar") && !name.endsWith(".zip") && !name.endsWith(".jarinjar")) {
-                    this.add("hidden-archive", 3, "archive hidden as " + name);
+                    this.add("hidden-archive", 2, "archive hidden as " + name);
                 }
                 this.nested(data, depth + 1);
             } else if (depth == 0 && (name.equals("plugin.yml") || name.equals("paper-plugin.yml"))) {
@@ -466,6 +468,23 @@ public final class PluginScanner {
             }
         }
 
+        /** Things that many good plugins, or the libraries inside them, do as well. All of them together count ORDINARY_LIMIT at most. */
+        private void ordinary(final String rule, final String text) {
+            if (this.scores.putIfAbsent(rule, 1) == null) {
+                this.texts.put(rule, text);
+                this.ordinary++;
+            }
+        }
+
+        /** @param value the constant passed to setOp, or null if it is only known at runtime */
+        void operator(final String caller, final Boolean value) {
+            if (value == null) {
+                this.ordinary("op-change", "changes operator status in " + caller);
+            } else if (value) {
+                this.add("op", 2, "gives operator in " + caller);
+            }
+        }
+
         /** The class both reads chat or commands and can hand out operator or start programs. */
         void trigger(final String caller) {
             this.add("trigger", 5, "can react to a chat message with operator or a program in " + caller);
@@ -473,19 +492,17 @@ public final class PluginScanner {
 
         void call(final String caller, final String owner, final String method, final String descriptor) {
             if (owner.equals("java/lang/Runtime") && method.equals("exec") || owner.equals("java/lang/ProcessBuilder") && method.equals("start")) {
-                this.add("process", 4, "starts system processes in " + caller);
-            } else if (method.equals("setOp") && descriptor.equals("(Z)V")) {
-                this.add("op", 3, "changes operator status in " + caller);
+                this.ordinary("process", "starts system processes in " + caller);
             } else if (method.equals("defineClass") && descriptor.contains("[B")) {
-                this.add("define-class", 2, "creates classes at runtime in " + caller);
+                this.ordinary("define-class", "creates classes at runtime in " + caller);
             } else if (owner.equals("java/lang/System") && (method.equals("load") || method.equals("loadLibrary"))) {
-                this.add("native", 1, "loads native code in " + caller);
+                this.ordinary("native", "loads native code in " + caller);
             } else if (owner.equals("java/net/ServerSocket") && method.equals("<init>")) {
-                this.add("listen", 1, "opens its own network port in " + caller);
+                this.ordinary("listen", "opens its own network port in " + caller);
             } else if (owner.equals("java/net/URLClassLoader") && method.equals("<init>")) {
-                this.add("loader", 1, "loads extra jars in " + caller);
+                this.ordinary("loader", "loads extra jars in " + caller);
             } else if (owner.equals("java/util/jar/JarOutputStream") && method.equals("<init>")) {
-                this.add("write-jar", 3, "writes jar files in " + caller);
+                this.ordinary("write-jar", "writes jar files in " + caller);
             }
         }
     }
@@ -525,14 +542,38 @@ public final class PluginScanner {
             this.listens |= descriptor.contains("Lorg/bukkit/event/player/AsyncPlayerChatEvent;") || descriptor.contains("Lio/papermc/paper/event/player/AsyncChatEvent;")
                 || descriptor.contains("Lorg/bukkit/event/player/PlayerCommandPreprocessEvent;");
             return new MethodVisitor(Opcodes.ASM9) {
+                /** The boolean constant that was put on the stack directly before, if any. */
+                private Boolean constant;
+
+                @Override
+                public void visitInsn(final int opcode) {
+                    this.constant = opcode == Opcodes.ICONST_0 ? Boolean.FALSE : opcode == Opcodes.ICONST_1 ? Boolean.TRUE : null;
+                }
+
+                @Override
+                public void visitVarInsn(final int opcode, final int variable) {
+                    this.constant = null;
+                }
+
+                @Override
+                public void visitFieldInsn(final int opcode, final String owner, final String field, final String descriptor) {
+                    this.constant = null;
+                }
+
                 @Override
                 public void visitLdcInsn(final Object value) {
+                    this.constant = null;
                     Inspector.this.out.constant(value);
                 }
 
                 @Override
                 public void visitMethodInsn(final int opcode, final String owner, final String method, final String descriptor, final boolean isInterface) {
-                    Inspector.this.powerful |= method.equals("setOp") && descriptor.equals("(Z)V") || owner.equals("java/lang/Runtime") && method.equals("exec") || owner.equals("java/lang/ProcessBuilder") && method.equals("start");
+                    if (method.equals("setOp") && descriptor.equals("(Z)V")) {
+                        Inspector.this.powerful |= Boolean.TRUE.equals(this.constant);
+                        Inspector.this.out.operator(Inspector.this.name, this.constant);
+                    }
+                    this.constant = null;
+                    Inspector.this.powerful |= owner.equals("java/lang/Runtime") && method.equals("exec") || owner.equals("java/lang/ProcessBuilder") && method.equals("start");
                     Inspector.this.out.call(Inspector.this.name, owner, method, descriptor);
                 }
             };
