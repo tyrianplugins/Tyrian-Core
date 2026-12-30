@@ -119,7 +119,7 @@ performance:
 fps:
   enabled: true
   # Everyone who did not choose anything. Only extreme places reach these limits.
-  off:
+  everyone:
     # Dropped items, experience orbs, TNT and falling blocks, and armor stands, item frames and displays.
     max-items: 300
     max-orbs: 100

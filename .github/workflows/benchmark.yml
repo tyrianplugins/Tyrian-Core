@@ -24,7 +24,8 @@ jobs:
       - name: Build
         run: |
           git config --global user.email "no-reply@github.com" && git config --global user.name "Github Actions"
-          bash ./gradlew applyAllPatches createMojmapPaperclipJar --stacktrace
+          bash ./gradlew applyAllPatches
+          bash ./gradlew createMojmapPaperclipJar
           mkdir -p out
           cp "$(ls purpur-server/build/libs/*paperclip*.jar | head -n 1)" out/tyrian.jar
           curl -fsSL -o out/purpur.jar https://api.purpurmc.org/v2/purpur/1.21.11/latest/download

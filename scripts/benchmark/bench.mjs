@@ -1,5 +1,5 @@
 // Usage: node bench.mjs <tyrian.jar> <purpur.jar> <java 21 home> <java 25 home>
-// Same world, same four players, same 1200 mobs. Prints a Markdown table.
+// Same world and seed, same four players, same 1200 mobs. Prints a Markdown table.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'

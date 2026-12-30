@@ -80,7 +80,7 @@ public final class FpsMode extends Command implements Listener, Runnable {
     public static void reload() {
         enabled = TyrianConfig.bool("fps.enabled");
         for (final Level level : Level.values()) {
-            final String path = "fps." + level.name().toLowerCase(Locale.ROOT) + ".";
+            final String path = "fps." + (level == Level.OFF ? "everyone" : level.name().toLowerCase(Locale.ROOT)) + ".";
             level.distance = level == Level.OFF ? -1 : TyrianConfig.integer(path + "view-distance", 2, 32);
             for (final Kind kind : Kind.values()) {
                 level.limits.put(kind, TyrianConfig.integer(path + "max-" + kind.name().toLowerCase(Locale.ROOT), 0, 100_000));

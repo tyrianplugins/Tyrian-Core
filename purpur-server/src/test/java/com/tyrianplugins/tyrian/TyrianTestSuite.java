@@ -220,6 +220,15 @@ public class TyrianTestSuite {
         assertEquals("Custom", text.invoke(null, "antibot-busy", true));
     }
 
+    /** YAML reads keys such as off, on, yes and no as true or false. */
+    @Test
+    void configKeysAreNotBooleans() {
+        final var defaults = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(TyrianConfig.class.getResourceAsStream("/tyrian/default-config.yml"), StandardCharsets.UTF_8));
+        for (final String key : defaults.getKeys(true)) {
+            assertFalse(key.matches(".*\\b(true|false)\\b.*"));
+        }
+    }
+
     @Test
     void wildcardGrants() throws Exception {
         final Method grants = OpGuard.class.getDeclaredMethod("grantsEverything", String.class, String.class);
