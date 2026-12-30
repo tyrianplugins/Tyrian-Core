@@ -6,17 +6,22 @@ import io.papermc.paper.connection.PlayerConnection;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.SocketAddress;
 import java.net.URL;
 import java.net.URLConnection;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousSocketChannel;
 import java.nio.channels.CompletionHandler;
+import java.nio.channels.DatagramChannel;
 import java.nio.channels.SocketChannel;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
@@ -173,6 +178,35 @@ public final class Hooks {
             return;
         }
         self.connect(address, attachment, handler);
+    }
+
+    @Hook(owner = "java/net/InetAddress", name = "getByName", isStatic = true)
+    public static InetAddress getByName(final String host) throws UnknownHostException {
+        Firewall.checkLookup(host);
+        return InetAddress.getByName(host);
+    }
+
+    @Hook(owner = "java/net/InetAddress", name = "getAllByName", isStatic = true)
+    public static InetAddress[] getAllByName(final String host) throws UnknownHostException {
+        Firewall.checkLookup(host);
+        return InetAddress.getAllByName(host);
+    }
+
+    @Hook(owner = "java/net/DatagramSocket", name = "send")
+    public static void send(final DatagramSocket self, final DatagramPacket packet) throws IOException {
+        Firewall.checkContained();
+        self.send(packet);
+    }
+
+    @Hook(owner = "java/nio/channels/DatagramChannel", name = "send")
+    public static int send(final DatagramChannel self, final ByteBuffer data, final SocketAddress target) throws IOException {
+        Firewall.checkContained();
+        return self.send(data, target);
+    }
+
+    /** Placed in front of everything that opens a port. */
+    public static void listening() {
+        Firewall.listening();
     }
 
     // ---- system processes ----

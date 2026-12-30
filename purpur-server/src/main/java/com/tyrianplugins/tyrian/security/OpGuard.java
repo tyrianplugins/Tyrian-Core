@@ -3,7 +3,6 @@ package com.tyrianplugins.tyrian.security;
 import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -126,8 +125,17 @@ public final class OpGuard {
 
     /** The plugin whose code led to the current call, or null if a person or the server itself did it. */
     public static String callingPlugin() {
-        final Optional<ClassLoader> loader = WALKER.walk(frames -> frames.map(frame -> frame.getDeclaringClass().getClassLoader())
-            .filter(ConfiguredPluginClassLoader.class::isInstance).findFirst());
-        return loader.map(found -> ((ConfiguredPluginClassLoader) found).getConfiguration().getName()).orElse(null);
+        return WALKER.walk(frames -> frames.map(frame -> owner(frame.getDeclaringClass().getClassLoader())).filter(java.util.Objects::nonNull).findFirst())
+            .map(loader -> loader.getConfiguration().getName()).orElse(null);
+    }
+
+    /** Also finds the plugin behind code that it downloaded and loaded with a class loader of its own. */
+    private static ConfiguredPluginClassLoader owner(final ClassLoader start) {
+        for (ClassLoader loader = start; loader != null; loader = loader.getParent()) {
+            if (loader instanceof final ConfiguredPluginClassLoader plugin) {
+                return plugin;
+            }
+        }
+        return null;
     }
 }

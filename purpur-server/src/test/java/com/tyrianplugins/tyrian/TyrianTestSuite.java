@@ -229,6 +229,60 @@ public class TyrianTestSuite {
         }
     }
 
+    private static Object call(final String type, final String name, final Class<?>[] types, final Object... values) throws Exception {
+        final Method method = Class.forName("com.tyrianplugins.tyrian." + type).getDeclaredMethod(name, types);
+        method.setAccessible(true);
+        return method.invoke(null, values);
+    }
+
+    @Test
+    void dupeBalance() throws Exception {
+        final Class<?> type = Class.forName("com.tyrianplugins.tyrian.staff.Balance");
+        final var constructor = type.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        final Object balance = constructor.newInstance();
+        final Method update = type.getDeclaredMethod("update", int.class, int.class, long.class, long.class);
+        final Method container = type.getDeclaredMethod("container", int.class);
+        final Method explain = type.getDeclaredMethod("explain", int.class);
+        for (final Method method : new Method[]{update, container, explain}) {
+            method.setAccessible(true);
+        }
+        container.invoke(balance, 100); // opens a chest with 100
+        assertEquals(0, update.invoke(balance, 64, 36, 1L, 1000L)); // takes 64
+        assertEquals(64, update.invoke(balance, 128, 36, 2L, 1000L)); // 64 more, but the chest did not change
+        assertEquals(0, update.invoke(balance, 64, 36, 3L, 1000L)); // dropped
+        explain.invoke(balance, 64);
+        assertEquals(0, update.invoke(balance, 128, 36, 4L, 1000L)); // picked up again
+        assertEquals(10, update.invoke(balance, 138, 36, 5L, 1000L));
+        assertEquals(0, update.invoke(balance, 138, 36, 5000L, 1000L)); // long ago
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void malwareListFormat() throws Exception {
+        final String hash = "A".repeat(64);
+        final var parsed = (Map<String, String>) call("security.MalwareList", "parse", new Class<?>[]{java.util.List.class},
+            java.util.List.of("# comment", "", hash + " Some Name", "b".repeat(64), "tooshort Name"));
+        assertEquals(Map.of("a".repeat(64), "Some Name", "b".repeat(64), "the malware list"), parsed);
+    }
+
+    @Test
+    void passwordsStayOutOfTheStaffLog() throws Exception {
+        for (final String command : new String[]{"/login abc", "/authme:login abc", "/REGISTER a a", "/cp old new"}) {
+            assertEquals(true, call("staff.StaffLog", "isSecret", new Class<?>[]{String.class}, command));
+        }
+        assertEquals(false, call("staff.StaffLog", "isSecret", new Class<?>[]{String.class}, "/ban Bob"));
+    }
+
+    @Test
+    void hiddenAddresses() throws Exception {
+        final var encoder = java.util.Base64.getEncoder();
+        final Class<?>[] types = {String.class};
+        assertEquals("http://evil.example/x.jar", call("security.PluginScanner", "decode", types, encoder.encodeToString("http://evil.example/x.jar".getBytes())));
+        assertEquals(null, call("security.PluginScanner", "decode", types, encoder.encodeToString("{\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/a\"}}}".getBytes())));
+        assertEquals(null, call("security.PluginScanner", "decode", types, "ThisIsJustANormalWord1"));
+    }
+
     @Test
     void wildcardGrants() throws Exception {
         final Method grants = OpGuard.class.getDeclaredMethod("grantsEverything", String.class, String.class);

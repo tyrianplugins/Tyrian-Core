@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import com.tyrianplugins.tyrian.TyrianConfig;
 import net.kyori.adventure.text.Component;
@@ -21,27 +22,33 @@ public final class Alerts {
     private static final Logger LOGGER = LogUtils.getClassLogger();
     private static final Set<String> HOSTS = Set.of("discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com");
     private static volatile URI webhook;
+    private static volatile URI staffWebhook;
     private static HttpClient client;
 
     private Alerts() {
     }
 
     public static void reload() {
-        final String url = TyrianConfig.string("security.alerts.discord-webhook").trim();
-        webhook = null;
+        webhook = read("security.alerts.discord-webhook");
+        final URI staff = read("security.staff-log.discord-webhook");
+        staffWebhook = staff != null ? staff : webhook;
+    }
+
+    private static URI read(final String path) {
+        final String url = TyrianConfig.string(path).trim();
         if (url.isEmpty()) {
-            return;
+            return null;
         }
         try {
             final URI uri = URI.create(url);
             if ("https".equals(uri.getScheme()) && uri.getHost() != null && HOSTS.contains(uri.getHost()) && uri.getPath().startsWith("/api/webhooks/")) {
-                webhook = uri;
-                return;
+                return uri;
             }
         } catch (final IllegalArgumentException ignored) {
             // reported below
         }
-        LOGGER.warn("security.alerts.discord-webhook is not a Discord webhook URL, ignoring it"); // never log the URL, it is a secret
+        LOGGER.warn("{} is not a Discord webhook URL, ignoring it", path); // never log the URL, it is a secret
+        return null;
     }
 
     public static boolean hasWebhook() {
@@ -55,16 +62,25 @@ public final class Alerts {
             final Component line = Component.text("[Security] " + title + ": ", NamedTextColor.RED).append(Component.text(message, NamedTextColor.GRAY));
             Bukkit.getOnlinePlayers().stream().filter(player -> player.hasPermission("tyrian.alerts")).forEach(player -> player.sendMessage(line));
         }
-        final URI target = webhook;
-        if (target != null) {
-            final HttpRequest request = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(payload(title, message))).build();
-            client().sendAsync(request, HttpResponse.BodyHandlers.discarding()).whenComplete((response, error) -> {
-                if (error != null || response.statusCode() >= 300) {
-                    LOGGER.warn("Discord alert failed ({})", error != null ? error.getClass().getSimpleName() : "HTTP " + response.statusCode());
-                }
-            });
+        post(webhook, title, message);
+    }
+
+    /** Commands of the staff, already collected for a few seconds. */
+    public static void staff(final List<String> lines) {
+        post(staffWebhook, "Staff commands", String.join("\n", lines));
+    }
+
+    private static void post(final URI target, final String title, final String message) {
+        if (target == null) {
+            return;
         }
+        final HttpRequest request = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(10))
+            .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(payload(title, message))).build();
+        client().sendAsync(request, HttpResponse.BodyHandlers.discarding()).whenComplete((response, error) -> {
+            if (error != null || response.statusCode() >= 300) {
+                LOGGER.warn("Discord alert failed ({})", error != null ? error.getClass().getSimpleName() : "HTTP " + response.statusCode());
+            }
+        });
     }
 
     private static final long REPEAT_MILLIS = 60_000;

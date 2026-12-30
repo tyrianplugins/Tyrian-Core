@@ -12,6 +12,7 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -42,7 +43,7 @@ import org.slf4j.Logger;
 public final class PluginScanner {
 
     /** Raise when rules change, so cached verdicts are thrown away. */
-    static final int RULES = 2;
+    private static final int RULES = 3;
     static final String QUARANTINE = ".tyrian-quarantine";
     private static final String CACHE = ".tyrian-scan.tsv";
     private static final Logger LOGGER = LogUtils.getClassLogger();
@@ -54,6 +55,13 @@ public final class PluginScanner {
     private static final String BACKUP = ".tyrian-backup";
     private static final Pattern NAME = Pattern.compile("(?m)^name:\\s*['\"]?([^'\"\\r\\n#]+)");
     private static final Pattern VERSION = Pattern.compile("(?m)^version:\\s*['\"]?([^'\"\\r\\n]+)");
+
+    private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/]+={0,2}");
+    private static final Pattern BARE_URL = Pattern.compile("https?://(?!127\\.|0\\.|10\\.|192\\.168\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.|169\\.254\\.)\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}(?![\\d.])");
+    /** IllIlIIl and names outside of the usual alphabet. Short names such as a, b, c are ordinary shrinking. */
+    private static final Pattern CONFUSING = Pattern.compile("[Il1O0]{5,}|.*[^\\x20-\\x7E].*");
+    /** Nobody needs these names as text unless the call is supposed to stay unseen. */
+    private static final Set<String> HIDDEN_CALLS = Set.of("setOp", "java.lang.ProcessBuilder", "java/lang/ProcessBuilder");
 
     /**
      * Publicly documented indicators of Minecraft malware families, matched against string constants.
@@ -96,6 +104,7 @@ public final class PluginScanner {
             Firewall.install();
             IpPrivacy.reload();
             reload();
+            MalwareList.load();
             if (!TyrianConfig.bool("security.plugin-scanner.enabled")) {
                 return;
             }
@@ -124,6 +133,7 @@ public final class PluginScanner {
         }
 
         final Set<String> blocked = track ? blockedHashes(directory) : Set.of();
+        final int rules = 31 * RULES + MalwareList.fingerprint();
         final long start = System.nanoTime();
         for (final Path jar : jars) {
             final String name = jar.getFileName().toString();
@@ -134,7 +144,7 @@ public final class PluginScanner {
                 continue;
             }
             final Cached old = before.get(name);
-            if (old != null && old.hash.equals(hash) && old.rules == RULES) {
+            if (old != null && old.hash.equals(hash) && old.rules == rules) {
                 if (old.score >= reportScore) {
                     LOGGER.warn("[Security] {} is still suspicious (score {}): {}", name, old.score, old.findings);
                 }
@@ -160,7 +170,7 @@ public final class PluginScanner {
                 Alerts.send("Plugin jar changed", name + " has different content but still says version " + verdict.version
                     + ". Fine if you replaced it yourself, otherwise treat it as infected.");
             }
-            after.put(name, new Cached(hash, verdict.plugin, verdict.version, RULES, verdict.score, String.join("; ", verdict.findings)));
+            after.put(name, new Cached(hash, verdict.plugin, verdict.version, rules, verdict.score, String.join("; ", verdict.findings)));
         }
         if (track) {
             if (!after.equals(before)) {
@@ -301,6 +311,7 @@ public final class PluginScanner {
 
     static Verdict scan(final Path jar, final String hash) {
         final Collector collector = new Collector();
+        collector.listed(hash);
         // ZipFile reads the same central directory as the plugin class loader, so nothing can be hidden from us that would load.
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             for (final Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements() && !collector.full(); ) {
@@ -324,6 +335,8 @@ public final class PluginScanner {
         private String version = "";
         private String malware;
         private long total;
+        private int confusing;
+        private String confusingExample = "";
 
         /** Each rule counts once per jar, so a big plugin does not score higher just for being big. */
         void add(final String rule, final int score, final String text) {
@@ -331,9 +344,26 @@ public final class PluginScanner {
             this.texts.putIfAbsent(rule, text);
         }
 
+        void listed(final String hash) {
+            final String name = MalwareList.find(hash);
+            if (name != null) {
+                this.malware = name;
+            }
+        }
+
         Verdict verdict(final String hash) {
+            final List<String> findings = this.findings();
             final int score = this.scores.values().stream().mapToInt(Integer::intValue).sum() + (this.malware != null ? 100 : 0);
-            return new Verdict(hash, this.plugin, this.version, score, this.malware, new ArrayList<>(this.texts.values()));
+            return new Verdict(hash, this.plugin, this.version, score, this.malware, findings);
+        }
+
+        private List<String> findings() {
+            if (this.confusing >= 5) {
+                this.add("names", 2, "uses names made to confuse, such as " + this.confusingExample);
+            }
+            final List<String> findings = new ArrayList<>();
+            this.texts.forEach((rule, text) -> findings.add(text + " (+" + this.scores.get(rule) + ")"));
+            return findings;
         }
 
         boolean full() {
@@ -383,6 +413,9 @@ public final class PluginScanner {
         }
 
         private void type(final byte[] data) {
+            if (!MalwareList.isEmpty()) {
+                this.listed(sha256(data)); // malware often copies the same class into many plugins
+            }
             try {
                 new ClassReader(data).accept(new Inspector(this), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             } catch (final RuntimeException ex) {
@@ -391,6 +424,11 @@ public final class PluginScanner {
         }
 
         void className(final String name) {
+            final String simple = name.substring(name.lastIndexOf('/') + 1);
+            if (CONFUSING.matcher(simple).matches()) {
+                this.confusing++;
+                this.confusingExample = simple;
+            }
             CLASS_SIGNATURES.forEach((prefix, family) -> {
                 if (name.startsWith(prefix)) {
                     this.malware = family;
@@ -407,12 +445,30 @@ public final class PluginScanner {
                     this.add("signature-" + family, 8, "mentions an address or file used by the " + family + " malware");
                 }
             });
+            if (HIDDEN_CALLS.contains(text)) {
+                this.add("hidden-call", 4, "calls " + text + " in a hidden way");
+            }
+            if (BARE_URL.matcher(text).find()) {
+                this.add("bare-url", 3, "contains a web address without a name");
+            }
+            final String decoded = decode(text);
+            if (decoded != null) {
+                this.add("encoded-url", 4, "hides a web address: " + (decoded.length() > 80 ? decoded.substring(0, 80) + "..." : decoded));
+                if (!decoded.equals(text)) {
+                    this.constant(decoded);
+                }
+            }
             if (text.contains("/api/webhooks/")) {
                 this.add("webhook", 2, "contains a fixed Discord webhook");
             }
             if (text.contains("pastebin.com/raw") || text.contains("api.telegram.org/bot")) {
                 this.add("remote-control", 3, "talks to " + (text.contains("pastebin") ? "pastebin" : "a Telegram bot"));
             }
+        }
+
+        /** The class both reads chat or commands and can hand out operator or start programs. */
+        void trigger(final String caller) {
+            this.add("trigger", 5, "can react to a chat message with operator or a program in " + caller);
         }
 
         void call(final String caller, final String owner, final String method, final String descriptor) {
@@ -437,6 +493,8 @@ public final class PluginScanner {
     private static final class Inspector extends ClassVisitor {
         private final Collector out;
         private String name = "?";
+        private boolean listens;
+        private boolean powerful;
 
         Inspector(final Collector out) {
             super(Opcodes.ASM9);
@@ -450,6 +508,13 @@ public final class PluginScanner {
         }
 
         @Override
+        public void visitEnd() {
+            if (this.listens && this.powerful) {
+                this.out.trigger(this.name);
+            }
+        }
+
+        @Override
         public FieldVisitor visitField(final int access, final String name, final String descriptor, final String signature, final Object value) {
             this.out.constant(value);
             return null;
@@ -457,6 +522,8 @@ public final class PluginScanner {
 
         @Override
         public MethodVisitor visitMethod(final int access, final String name, final String descriptor, final String signature, final String[] exceptions) {
+            this.listens |= descriptor.contains("Lorg/bukkit/event/player/AsyncPlayerChatEvent;") || descriptor.contains("Lio/papermc/paper/event/player/AsyncChatEvent;")
+                || descriptor.contains("Lorg/bukkit/event/player/PlayerCommandPreprocessEvent;");
             return new MethodVisitor(Opcodes.ASM9) {
                 @Override
                 public void visitLdcInsn(final Object value) {
@@ -465,13 +532,57 @@ public final class PluginScanner {
 
                 @Override
                 public void visitMethodInsn(final int opcode, final String owner, final String method, final String descriptor, final boolean isInterface) {
+                    Inspector.this.powerful |= method.equals("setOp") && descriptor.equals("(Z)V") || owner.equals("java/lang/Runtime") && method.equals("exec") || owner.equals("java/lang/ProcessBuilder") && method.equals("start");
                     Inspector.this.out.call(Inspector.this.name, owner, method, descriptor);
                 }
             };
         }
     }
 
+    /** The text behind Base64 if it is a web address or a command to give operator, otherwise null. */
+    static String decode(final String text) {
+        if (text.length() < 16 || text.length() > 8192 || text.length() % 4 != 0 || !BASE64.matcher(text).matches()) {
+            return null;
+        }
+        final String decoded = new String(Base64.getDecoder().decode(text), StandardCharsets.ISO_8859_1);
+        for (int i = 0; i < decoded.length(); i++) {
+            if (decoded.charAt(i) < 9 || decoded.charAt(i) > 126) {
+                return null; // some other data
+            }
+        }
+        final boolean suspicious = decoded.contains("http://") || decoded.contains("https://") || decoded.startsWith("op ") || decoded.startsWith("/op ");
+        return suspicious && !decoded.contains("textures.minecraft.net") ? decoded : null; // player heads store their skin like this
+    }
+
+    // ---- information ----
+
+    /** Lines for /tyrian plugin info. */
+    static List<String> describe(final String plugin) {
+        final List<String> lines = new ArrayList<>();
+        loaded.forEach((file, jar) -> {
+            if (jar.plugin.equalsIgnoreCase(plugin)) {
+                lines.add("File: " + file);
+                lines.add("SHA-256: " + jar.hash);
+                lines.add("Jar scan: " + jar.score + " points");
+                if (!jar.findings.isEmpty()) {
+                    for (final String finding : jar.findings.split("; ")) {
+                        lines.add("  " + finding);
+                    }
+                }
+            }
+        });
+        return lines;
+    }
+
     // ---- files ----
+
+    private static String sha256(final byte[] data) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+        } catch (final NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
 
     static String sha256(final Path file) throws IOException {
         try (InputStream in = Files.newInputStream(file)) {

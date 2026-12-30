@@ -188,6 +188,26 @@ await command('tyrian rollback Alice 10')
 await sleep(1500)
 check('rollback removes placed blocks', alice.blockAt(new Vec3(5, -60, 5)).name === 'air', alice.blockAt(new Vec3(5, -60, 5)).name)
 
+// ---- dupe alert ----
+await command('setblock 8 -60 5 minecraft:chest{Items:[{Slot:0b,id:"minecraft:diamond_block",count:64}]}')
+await command('tp Bob 8.5 -60 7.5'); await sleep(1000)
+const chest = await bob.openContainer(bob.blockAt(new Vec3(8, -60, 5)))
+await chest.withdraw(bob.registry.itemsByName.diamond_block.id, null, 64)
+await sleep(500)
+chest.close()
+await command('give Alice minecraft:diamond_block 64')
+check('dupe alert: diamonds out of nowhere', await until(() => logged('Possible dupe: Alice got 576 diamond'), 12000))
+check('dupe alert: a chest is fine', bob.inventory.count(bob.registry.itemsByName.diamond_block.id) === 64 && !logged('Possible dupe: Bob'))
+
+// ---- staff log ----
+await command('tyrian op approve Alice'); await sleep(1000); await command('op Alice')
+alice.chat('/time query gametime'); alice.chat('/login secret123')
+bob.chat('/tyrian status')
+await sleep(6500)
+const staff = fs.readFileSync('logs/tyrian-staff.log', 'utf8')
+check('staff log', staff.includes('Alice: /time query gametime') && !staff.includes('secret123') && !staff.includes('Bob: '))
+await command('tyrian op revoke Alice')
+
 // ---- languages ----
 await command('kill Bob'); await command('kill Alice')
 check('Hungarian text', await until(() => bob.texts.some(text => text.startsWith('Itt haltál meg')), 3000), bob.texts.slice(-2).join(' | '))

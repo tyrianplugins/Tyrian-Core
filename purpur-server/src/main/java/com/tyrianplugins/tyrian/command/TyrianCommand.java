@@ -21,8 +21,10 @@ import com.tyrianplugins.tyrian.security.ApprovedOperators;
 import com.tyrianplugins.tyrian.security.Containment;
 import com.tyrianplugins.tyrian.security.Firewall;
 import com.tyrianplugins.tyrian.security.OpGuard;
+import com.tyrianplugins.tyrian.security.PluginReport;
 import com.tyrianplugins.tyrian.security.PluginScanner;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
@@ -53,9 +55,9 @@ public final class TyrianCommand extends Command {
 
     public TyrianCommand() {
         super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | combat | kb | op | plugin | firewall | lag | rollback | antibot | memory | optimize | testalert>", List.of());
-        for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.rollback", "tyrian.grief.bypass", "tyrian.combat.bypass")) {
+        for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.rollback", "tyrian.staff", "tyrian.grief.bypass", "tyrian.combat.bypass", "tyrian.dupe.bypass")) {
             if (Bukkit.getPluginManager().getPermission(name) == null) {
-                Bukkit.getPluginManager().addPermission(new Permission(name, name.equals("tyrian.combat.bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
+                Bukkit.getPluginManager().addPermission(new Permission(name, name.equals("tyrian.combat.bypass") || name.equals("tyrian.dupe.bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
             }
         }
         this.setPermission("tyrian.command");
@@ -77,7 +79,7 @@ public final class TyrianCommand extends Command {
                     ? Component.text("Sent to Discord. If nothing arrives, check the console.", NamedTextColor.GREEN)
                     : Component.text("No valid Discord webhook is set, so this only went to the console and online staff.", NamedTextColor.YELLOW));
             }
-            case "plugin" -> this.restorePlugin(sender, args);
+            case "plugin" -> this.plugin(sender, args);
             case "firewall" -> this.firewall(sender, args);
             case "antibot" -> {
                 if (args.length == 2 && (args[1].equalsIgnoreCase("on") || args[1].equalsIgnoreCase("off"))) {
@@ -109,15 +111,29 @@ public final class TyrianCommand extends Command {
         line(sender, "Plugin scanner", TyrianConfig.bool("security.plugin-scanner.enabled") ? "on" : "off");
     }
 
-    private void restorePlugin(final CommandSender sender, final String[] args) {
-        if (args.length != 3 || !args[1].equalsIgnoreCase("restore")) {
-            sender.sendMessage(Component.text("Usage: tyrian plugin restore <plugin> (console only)", NamedTextColor.RED));
+    private void plugin(final CommandSender sender, final String[] args) {
+        if (args.length == 2 && args[1].equalsIgnoreCase("list")) {
+            for (final PluginReport.Summary summary : PluginReport.all()) {
+                sender.sendMessage(Component.text(summary.points() + "  ", summary.points() >= 5 ? NamedTextColor.RED : summary.points() > 0 ? NamedTextColor.YELLOW : NamedTextColor.GREEN)
+                    .append(Component.text(summary.plugin() + (summary.contained() ? " (contained)" : ""), NamedTextColor.WHITE).clickEvent(ClickEvent.suggestCommand("/tyrian plugin info " + summary.plugin()))));
+            }
             return;
         }
-        final String caller = OpGuard.callingPlugin();
-        if (!(sender instanceof ConsoleCommandSender) || caller != null) {
-            Alerts.send("Restore attempt refused", (caller != null ? "Plugin " + caller : sender.getName()) + " tried to restore " + args[2]);
-            sender.sendMessage(Component.text("Only the server console can do this", NamedTextColor.RED));
+        if (args.length == 3 && args[1].equalsIgnoreCase("info")) {
+            final List<String> report = PluginReport.of(args[2]);
+            if (report == null) {
+                sender.sendMessage(Component.text("There is no plugin named " + args[2], NamedTextColor.RED));
+                return;
+            }
+            sender.sendMessage(Component.text(args[2], PURPLE));
+            report.forEach(text -> sender.sendMessage(Component.text(text, NamedTextColor.GRAY)));
+            return;
+        }
+        if (args.length != 3 || !args[1].equalsIgnoreCase("restore")) {
+            sender.sendMessage(Component.text("Usage: /tyrian plugin <list | info <plugin> | restore <plugin>>", NamedTextColor.RED));
+            return;
+        }
+        if (this.notConsole(sender, "restore " + args[2])) {
             return;
         }
         try {
@@ -156,22 +172,47 @@ public final class TyrianCommand extends Command {
         }
     }
 
+    /** For everything that weakens the protection: a stolen operator account or a plugin must not be able to do it. */
+    private boolean notConsole(final CommandSender sender, final String action) {
+        final String plugin = OpGuard.callingPlugin();
+        if (sender instanceof ConsoleCommandSender && plugin == null) {
+            return false;
+        }
+        Alerts.send("Attempt refused", (plugin != null ? "Plugin " + plugin : sender.getName()) + " tried to " + action);
+        sender.sendMessage(Component.text("Only the server console can do this", NamedTextColor.RED));
+        return true;
+    }
+
     private void firewall(final CommandSender sender, final String[] args) {
-        final Map<String, Map<String, Boolean>> all = Firewall.connections();
+        if (args.length == 4 && (args[1].equalsIgnoreCase("allow") || args[1].equalsIgnoreCase("block"))) {
+            final boolean allow = args[1].equalsIgnoreCase("allow");
+            if (!this.notConsole(sender, "change the firewall: " + String.join(" ", args))) {
+                Firewall.addRule(args[2], allow, args[3]);
+                sender.sendMessage(Component.text(args[2] + (allow ? " may" : " may not") + " connect to " + args[3], NamedTextColor.GREEN));
+            }
+            return;
+        }
+        if (args.length == 2 && args[1].equalsIgnoreCase("lock")) {
+            if (!this.notConsole(sender, "lock the firewall")) {
+                sender.sendMessage(Component.text("Locked. " + Firewall.lock() + " rules were added for what plugins have contacted so far, everything new is blocked. Undo: set security.firewall.mode to log", NamedTextColor.GREEN));
+            }
+            return;
+        }
+        final Map<String, Map<String, Firewall.Contact>> all = Firewall.connections();
         boolean shown = false;
-        for (final Map.Entry<String, Map<String, Boolean>> entry : all.entrySet()) {
+        for (final Map.Entry<String, Map<String, Firewall.Contact>> entry : all.entrySet()) {
             if (args.length > 1 && !entry.getKey().equalsIgnoreCase(args[1])) {
                 continue;
             }
             shown = true;
             Component hosts = Component.empty();
-            for (final Map.Entry<String, Boolean> host : entry.getValue().entrySet()) {
-                hosts = hosts.append(Component.text(host.getKey() + (host.getValue() ? " (blocked) " : " "), host.getValue() ? NamedTextColor.RED : NamedTextColor.WHITE));
+            for (final Map.Entry<String, Firewall.Contact> host : entry.getValue().entrySet()) {
+                hosts = hosts.append(Component.text(host.getKey() + (host.getValue().blocked() ? " (blocked) " : " "), host.getValue().blocked() ? NamedTextColor.RED : NamedTextColor.WHITE));
             }
             sender.sendMessage(Component.text(entry.getKey() + ": ", PURPLE).append(hosts));
         }
         if (!shown) {
-            sender.sendMessage(Component.text("No connections since the server started", NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("No connections so far", NamedTextColor.GRAY));
         }
     }
 
@@ -323,10 +364,12 @@ public final class TyrianCommand extends Command {
         final Stream<String> options = switch (args.length) {
             case 1 -> Stream.of("status", "reload", "combat", "kb", "op", "plugin", "firewall", "lag", "rollback", "antibot", "memory", "optimize", "testalert");
             case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("on", "off", "reset"))
-                : args[0].equalsIgnoreCase("optimize") ? Stream.of("apply", "undo") : args[0].equalsIgnoreCase("antibot") || args[0].equalsIgnoreCase("combat") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
+                : args[0].equalsIgnoreCase("plugin") ? Stream.of("list", "info", "restore") : args[0].equalsIgnoreCase("firewall") ? Stream.of("allow", "block", "lock") : args[0].equalsIgnoreCase("optimize") ? Stream.of("apply", "undo") : args[0].equalsIgnoreCase("antibot") || args[0].equalsIgnoreCase("combat") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
+            case 3 -> args[0].equalsIgnoreCase("plugin") && args[1].equalsIgnoreCase("info") || args[0].equalsIgnoreCase("firewall")
+                ? java.util.Arrays.stream(Bukkit.getPluginManager().getPlugins()).map(org.bukkit.plugin.Plugin::getName) : Stream.empty();
             default -> Stream.empty();
         };
         final String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
-        return options.filter(option -> option.startsWith(typed)).toList();
+        return options.filter(option -> option.toLowerCase(Locale.ROOT).startsWith(typed)).toList();
     }
 }

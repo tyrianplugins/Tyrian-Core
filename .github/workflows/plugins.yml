@@ -1,0 +1,32 @@
+name: Popular plugins
+# Real plugins must work and must not be reported. Runs by hand, every week, and when this check changes on a work branch.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+  push:
+    branches-ignore: [main]
+    paths: ['scripts/plugin-check/**']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build
+        run: |
+          git config --global user.email "no-reply@github.com" && git config --global user.name "Github Actions"
+          bash ./gradlew applyAllPatches
+          bash ./gradlew createMojmapPaperclipJar
+          mkdir -p out && cp "$(ls purpur-server/build/libs/*paperclip*.jar | head -n 1)" out/tyrian.jar
+      - name: Start with popular plugins
+        run: bash scripts/plugin-check/check.sh out/tyrian.jar

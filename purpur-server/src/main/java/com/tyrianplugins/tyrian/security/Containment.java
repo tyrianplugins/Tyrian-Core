@@ -33,7 +33,7 @@ public final class Containment {
 
     /** Each kind counts once per plugin, on top of the points from the jar scan. */
     enum Evidence {
-        UNAPPROVED_OP(7), WILDCARD(7), SELF_APPROVAL(10), MALWARE_HOST(10), PROCESS(5), IP_LOOKUP(2);
+        UNAPPROVED_OP(7), WILDCARD(7), SELF_APPROVAL(10), MALWARE_HOST(10), PROCESS(5), IP_LOOKUP(2), BARE_ADDRESS(2);
 
         private final int points;
 
@@ -100,6 +100,35 @@ public final class Containment {
     public static void start() {
         PENDING.forEach((plugin, score) -> Bukkit.getScheduler().runTask(TyrianPlugin.INSTANCE, () -> contain(plugin, score)));
         PENDING.clear();
+    }
+
+    static List<String> describe(final String plugin) {
+        final List<String> lines = new ArrayList<>();
+        final Set<Evidence> found = EVIDENCE.get(plugin);
+        lines.add("State: " + (contained(plugin) ? "contained" : trusted(plugin) ? "trusted, not checked" : "watched"));
+        if (found != null) {
+            synchronized (found) {
+                found.forEach(kind -> lines.add("Caught: " + kind.name().toLowerCase(Locale.ROOT).replace('_', ' ') + " (+" + kind.points + ")"));
+            }
+        }
+        final int operators = OPERATORS.getOrDefault(plugin, Set.of()).size();
+        if (operators > 0) {
+            lines.add("Gave operator to " + operators + " approved players");
+        }
+        final Deque<String> commands = COMMANDS.get(plugin);
+        if (commands != null) {
+            lines.add("Commands as console: " + commands.size() + (commands.size() == REMEMBERED ? " or more" : "") + ", last: " + String.join(" | ", commands.stream().limit(5).toList()));
+        }
+        return lines;
+    }
+
+    static int points(final String plugin) {
+        final Set<Evidence> found = EVIDENCE.get(plugin);
+        return score(PluginScanner.scoreOf(plugin), found == null ? EnumSet.noneOf(Evidence.class) : found);
+    }
+
+    static int limit() {
+        return limit;
     }
 
     static int score(final int jarScore, final Set<Evidence> evidence) {

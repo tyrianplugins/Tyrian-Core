@@ -159,6 +159,9 @@ security:
     # A name also covers its subdomains.
     allowed-hosts: ["mojang.com", "minecraftservices.com", "minecraft.net", "papermc.io", "purpurmc.org", "spigotmc.org", "spiget.org", "bukkit.org", "modrinth.com", "github.com", "githubusercontent.com", "bstats.org", "luckperms.net", "lucko.me", "geysermc.org", "maven.org", "discord.com", "discord.gg"]
     blocked-hosts: []
+    # Rules for single plugins, they win over the lists above: "MyPlugin allow example.com", "OtherPlugin block *"
+    # Console: tyrian firewall <allow | block> <plugin> <host>, or tyrian firewall lock to allow only what is known so far.
+    plugin-rules: []
     # Stops plugins from asking a website for this server's own public IP address.
     block-server-ip-lookup: true
 
@@ -180,6 +183,37 @@ security:
     quarantine-known-malware: true
     # Warn when a jar's content changed but its version did not (typical for infected jars).
     detect-tampering: true
+
+  malware-list:
+    # Downloads the shared list of known malicious files before the plugins load. Nothing is sent.
+    # Your own hashes go into tyrian-malware-hashes.txt next to the server jar.
+    download: true
+    urls: ["https://raw.githubusercontent.com/tyrianplugins/Tyrian-Core/main/malware-hashes.txt"]
+
+  # Commands of operators and players with tyrian.staff, in logs/tyrian-staff.log
+  # Login and password commands are never logged.
+  staff-log:
+    enabled: true
+    # Also log what is typed into the console and RCON.
+    console: true
+    discord: true
+    # Its own webhook. Empty = the one for alerts.
+    discord-webhook: ""
+    ignored-commands: ["msg", "tell", "w", "r", "reply", "m", "whisper", "me", "help"]
+
+  # Alerts when a player gets this many within 5 minutes that did not come from a chest or the ground.
+  # Blocks count as 9. 0 = do not watch
+  dupe-alert:
+    enabled: true
+    limits:
+      diamond: 256
+      netherite: 32
+      emerald: 1024
+      golden-apple: 16
+      totem: 16
+      elytra: 3
+      nether-star: 8
+      shulker-box: 16
 
   op-guard:
     # true = only players on the list below can be operator, no matter who gives it to them.

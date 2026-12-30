@@ -23,6 +23,8 @@ public final class PluginTransformer {
     private static final String HOOKS = Type.getInternalName(Hooks.class);
     private static final Map<String, Target> TARGETS = new HashMap<>();
 
+    private static final java.util.Set<String> LISTENING = java.util.Set.of("java/net/ServerSocket.<init>", "java/nio/channels/ServerSocketChannel.bind", "java/nio/channels/AsynchronousServerSocketChannel.bind");
+
     private record Target(String name, String descriptor) {
     }
 
@@ -74,6 +76,10 @@ public final class PluginTransformer {
                 @Override
                 public void visitMethodInsn(final int opcode, final String owner, final String name, final String descriptor, final boolean isInterface) {
                     final Target target = opcode == Opcodes.INVOKESPECIAL ? null : TARGETS.get(owner + '.' + name + descriptor);
+                    if (LISTENING.contains(owner + '.' + name)) { // runs in front of the original call and leaves the stack alone
+                        Redirector.this.changed = true;
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "listening", "()V", false);
+                    }
                     if (target == null) {
                         super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
                     } else {
