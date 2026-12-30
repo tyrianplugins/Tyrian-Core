@@ -113,6 +113,16 @@ public class TyrianTestSuite {
     }
 
     @Test
+    void wildcardGrants() throws Exception {
+        final Method grants = OpGuard.class.getDeclaredMethod("grantsEverything", String.class, String.class);
+        grants.setAccessible(true);
+        assertEquals(true, grants.invoke(null, "lp", "lp user Steve permission set * true"));
+        assertEquals(true, grants.invoke(null, "lp", "lp group default permission set \"*\""));
+        assertEquals(false, grants.invoke(null, "lp", "lp user Steve permission set essentials.home true"));
+        assertEquals(false, grants.invoke(null, "say", "say set * now"));
+    }
+
+    @Test
     void scannerFindsWhatItShould() throws Exception {
         System.setProperty("tyrian.config", this.dir.resolve("tyrian.yml").toString());
         TyrianConfig.load();

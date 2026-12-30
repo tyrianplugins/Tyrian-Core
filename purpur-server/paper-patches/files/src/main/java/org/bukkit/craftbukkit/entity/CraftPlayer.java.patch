@@ -1,13 +1,5 @@
 --- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
-@@ -297,6 +_,7 @@
-         if (value == this.isOp()) return;
- 
-         if (value) {
-+            if (!com.tyrianplugins.tyrian.security.OpGuard.allowOp(this.getName())) return; // Tyrian - op guard
-             this.server.getHandle().op(this.getHandle().nameAndId());
-         } else {
-             this.server.getHandle().deop(this.getHandle().nameAndId());
 @@ -580,10 +_,15 @@
  
      @Override
@@ -106,10 +98,11 @@
      @Override
      public void sendBlockDamage(Location loc, float progress, org.bukkit.entity.Entity source) {
          Preconditions.checkArgument(source != null, "source must not be null");
-@@ -2490,6 +_,28 @@
+@@ -2489,6 +_,28 @@
+     public float getWalkSpeed() {
          return this.getHandle().getAbilities().walkingSpeed * 2f;
      }
- 
++
 +    // Purpur start - OfflinePlayer API
 +    @Override
 +    public boolean teleportOffline(Location destination) {
@@ -131,7 +124,6 @@
 +        return this.teleportAsync(destination, cause);
 +    }
 +    // Purpur end - OfflinePlayer API
-+
+ 
      private void validateSpeed(float value) {
          Preconditions.checkArgument(value <= 1f && value >= -1f, "Speed value (%s) need to be between -1f and 1f", value);
-     }

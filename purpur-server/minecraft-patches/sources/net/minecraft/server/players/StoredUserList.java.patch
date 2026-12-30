@@ -1,0 +1,9 @@
+--- a/net/minecraft/server/players/StoredUserList.java
++++ b/net/minecraft/server/players/StoredUserList.java
+@@ -29,5 +_,5 @@
+     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+     private final File file;
+-    private final Map<String, V> map = Maps.newConcurrentMap(); // Paper - Use ConcurrentHashMap in StoredUserList
++    private final Map<String, V> map = (Object) this instanceof ServerOpList ? new com.tyrianplugins.tyrian.security.OpGuard.GuardedMap<>() : Maps.newConcurrentMap(); // Paper - Use ConcurrentHashMap in StoredUserList // Tyrian - op guard
+     protected final NotificationService notificationService;
+ 

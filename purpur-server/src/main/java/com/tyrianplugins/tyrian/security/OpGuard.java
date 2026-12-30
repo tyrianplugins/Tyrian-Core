@@ -4,7 +4,11 @@ import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import com.tyrianplugins.tyrian.TyrianConfig;
+import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 
@@ -14,10 +18,12 @@ import org.bukkit.command.ConsoleCommandSender;
  */
 public final class OpGuard {
 
+    /** "execute as @a run op X" runs "op X". */
+    private static final Pattern RUN = Pattern.compile("\\srun\\s+");
     private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
     private static volatile String mode = "alert";
     private static volatile List<String> trusted = List.of();
-    private static volatile List<String> guarded = List.of("op", "deop");
+    private static volatile List<String> guarded = List.of("deop");
 
     private OpGuard() {
     }
@@ -37,17 +43,54 @@ public final class OpGuard {
         return mode;
     }
 
-    /** Hook in setOp(true). Returns false if the change must not happen. */
-    public static boolean allowOp(final String target) {
-        return "off".equals(mode) || check(callingPlugin(), "gave operator to " + target);
+    /**
+     * Storage of the operator list. Commands, the plugin API and direct calls to the server's code all end here,
+     * so there is no way around it short of reflection into this map or editing ops.json on disk.
+     */
+    public static final class GuardedMap<V> extends ConcurrentHashMap<String, V> {
+
+        @Override
+        public V put(final String key, final V value) {
+            if (!"off".equals(mode) && !this.containsKey(key)) {
+                final String plugin = callingPlugin();
+                if (plugin != null && !check(plugin, "gave operator to " + describe(key))) {
+                    return null;
+                }
+            }
+            return super.put(key, value);
+        }
+    }
+
+    private static String describe(final String key) {
+        try {
+            final String name = Bukkit.getOfflinePlayer(UUID.fromString(key)).getName();
+            return name == null ? key : name + " (" + key + ")";
+        } catch (final RuntimeException ex) { // not a UUID, or too early during startup
+            return key;
+        }
     }
 
     /** Hook in CraftServer#dispatchCommand. Returns false if the command must not run. */
     public static boolean allowDispatch(final CommandSender sender, final String commandLine) {
-        if ("off".equals(mode) || !(sender instanceof ConsoleCommandSender) || !guarded.contains(label(commandLine))) {
+        if ("off".equals(mode) || !(sender instanceof ConsoleCommandSender) ) {
             return true;
         }
+        final String[] parts = RUN.split(commandLine);
+        final String label = label(parts[parts.length - 1]);
+        if (label.equals("op") || !guarded.contains(label) && !grantsEverything(label, commandLine)) {
+            return true; // op itself is caught when it reaches the operator list
+        }
         return check(callingPlugin(), "ran as console: " + commandLine.trim());
+    }
+
+    /** LuckPerms: "lp user X permission set *", also with true or a context after it. */
+    static boolean grantsEverything(final String label, final String commandLine) {
+        return switch (label) {
+            case "lp", "luckperms", "perm", "perms", "permission", "permissions" ->
+                List.of(commandLine.trim().split("\\s+")).stream().map(part -> part.replace("\"", "").replace("'", "")).anyMatch("*"::equals)
+                    && commandLine.contains(" set");
+            default -> false;
+        };
     }
 
     static String label(final String commandLine) {

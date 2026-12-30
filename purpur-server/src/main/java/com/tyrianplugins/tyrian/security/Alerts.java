@@ -44,6 +44,10 @@ public final class Alerts {
         LOGGER.warn("security.alerts.discord-webhook is not a Discord webhook URL, ignoring it"); // never log the URL, it is a secret
     }
 
+    public static boolean hasWebhook() {
+        return webhook != null;
+    }
+
     /** Safe to call before the server exists. */
     public static void send(final String title, final String message) {
         LOGGER.warn("[Security] {}: {}", title, message);

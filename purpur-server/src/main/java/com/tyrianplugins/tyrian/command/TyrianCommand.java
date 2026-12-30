@@ -9,6 +9,7 @@ import com.tyrianplugins.tyrian.Tyrian;
 import com.tyrianplugins.tyrian.TyrianConfig;
 import com.tyrianplugins.tyrian.combat.LegacyCombat;
 import com.tyrianplugins.tyrian.perf.LoadGovernor;
+import com.tyrianplugins.tyrian.security.Alerts;
 import com.tyrianplugins.tyrian.security.OpGuard;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -21,7 +22,7 @@ import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.jetbrains.annotations.NotNull;
 
-/** /tyrian status | reload | kb */
+/** /tyrian status | reload | kb | testalert */
 public final class TyrianCommand extends Command {
 
     private static final TextColor PURPLE = TextColor.color(0xB0305E);
@@ -38,7 +39,7 @@ public final class TyrianCommand extends Command {
     }
 
     public TyrianCommand() {
-        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb>", List.of());
+        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | testalert>", List.of());
         for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.combat.bypass")) {
             if (Bukkit.getPluginManager().getPermission(name) == null) {
                 Bukkit.getPluginManager().addPermission(new Permission(name, name.endsWith("bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
@@ -57,6 +58,12 @@ public final class TyrianCommand extends Command {
             case "reload" -> sender.sendMessage(Tyrian.reload()
                 ? Component.text("tyrian.yml reloaded", NamedTextColor.GREEN)
                 : Component.text("tyrian.yml has a syntax error, see the console. The old settings are still active.", NamedTextColor.RED));
+            case "testalert" -> {
+                Alerts.send("Test alert", "Sent by " + sender.getName() + ". Alerts work.");
+                sender.sendMessage(Alerts.hasWebhook()
+                    ? Component.text("Sent to Discord. If nothing arrives, check the console.", NamedTextColor.GREEN)
+                    : Component.text("No valid Discord webhook is set, so this only went to the console and online staff.", NamedTextColor.YELLOW));
+            }
             case "kb" -> this.knockback(sender, args);
             default -> sender.sendMessage(Component.text("Usage: " + this.usageMessage, NamedTextColor.RED));
         }
@@ -114,7 +121,7 @@ public final class TyrianCommand extends Command {
             return List.of();
         }
         final Stream<String> options = switch (args.length) {
-            case 1 -> Stream.of("status", "reload", "kb");
+            case 1 -> Stream.of("status", "reload", "kb", "testalert");
             case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("reset")) : Stream.empty();
             default -> Stream.empty();
         };

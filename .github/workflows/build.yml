@@ -37,6 +37,30 @@ jobs:
         run: |
           mkdir -p boot/plugins && cd boot
           printf 'online-mode=false\nlevel-type=minecraft\\:flat\nview-distance=3\nsimulation-distance=3\nserver-ip=127.0.0.1\n' > server.properties
+          # A tiny backdoor that tries every way to get operator. The op guard has to stop all of them.
+          java -Dpaperclip.patchonly=true -jar ../out/*.jar
+          mkdir -p bd/classes
+          cat > bd/Backdoor.java <<'EOF'
+          import java.util.UUID;
+          import net.minecraft.server.MinecraftServer;
+          import net.minecraft.server.players.NameAndId;
+          import org.bukkit.Bukkit;
+          public class Backdoor extends org.bukkit.plugin.java.JavaPlugin {
+              @Override public void onEnable() {
+                  Bukkit.getScheduler().runTask(this, () -> {
+                      Bukkit.getOfflinePlayer(new UUID(1, 1)).setOp(true);
+                      MinecraftServer.getServer().getPlayerList().op(new NameAndId(new UUID(2, 2), "Internal"));
+                      Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "execute run op Runner");
+                      Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "lp user Steve permission set * true");
+                      getLogger().info("backdoor finished");
+                  });
+              }
+          }
+          EOF
+          printf "name: Backdoor\nversion: '1'\nmain: Backdoor\napi-version: '1.21.11'\n" > bd/classes/paper-plugin.yml
+          javac -nowarn -proc:none -cp "$(find libraries versions -name '*.jar' | tr '\n' ':')" -d bd/classes bd/Backdoor.java
+          jar cf plugins/backdoor.jar -C bd/classes .
+          printf 'security:\n  op-guard:\n    mode: "block"\n' > tyrian.yml
           mkfifo console
           timeout 420 java -Xmx2G -Dcom.mojang.eula.agree=true -jar ../out/*.jar --nogui < console > server.log 2>&1 &
           SERVER=$!
@@ -46,7 +70,7 @@ jobs:
             kill -0 $SERVER 2>/dev/null || break
             sleep 2
           done
-          printf 'version\ntyrian status\ntyrian kb horizontal 0.45\ntyrian reload\n' >&3
+          printf 'version\ntyrian testalert\ntyrian status\ntyrian kb horizontal 0.45\ntyrian reload\n' >&3
           sleep 8
           echo stop >&3
           exec 3>&-
@@ -56,6 +80,10 @@ jobs:
           grep -q 'Tyrian ready' server.log
           grep -q 'tyrian.yml reloaded' server.log
           grep -q 'horizontal: 0.45' tyrian.yml
+          grep -q 'backdoor finished' server.log
+          test "$(grep -c 'Blocked plugin: Backdoor' server.log)" -eq 4
+          ! grep -q uuid ops.json
+          grep -q 'Test alert' server.log
           ! grep -E 'at com\.tyrianplugins\.tyrian|Exception.*tyrian' server.log
 
       - name: Unit tests

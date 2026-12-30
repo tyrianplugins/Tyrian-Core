@@ -42,8 +42,10 @@ To build locally: JDK 21, then `./gradlew applyAllPatches`, then `./gradlew crea
 | Security | Plugin jars are scanned before any of their code runs | on |
 | | Known malware is moved to `plugins/.tyrian-quarantine` | on |
 | | Warning when a jar changed but its version did not | on |
-| | Op guard: reports (or blocks) plugins that give operator | alert |
+| | Op guard: reports (or blocks) plugins that give operator, whichever way they do it | alert |
 | | Discord webhook alerts | not set |
+| Quality of life | Double doors open together, hotbar refill, durability warning, death location | on |
+| | Tree feller, fast leaf decay | off |
 | Gameplay | Combat tag, soup healing, right-click harvest, player head drops | off |
 
 Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.modern-worlds`.
@@ -54,6 +56,7 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 |---|---|
 | `/tyrian status` | Tick time, load level, active modules |
 | `/tyrian reload` | Reloads `tyrian.yml` |
+| `/tyrian testalert` | Sends a test alert to the console, staff and Discord |
 | `/tyrian kb` | Shows knockback values |
 | `/tyrian kb <name> <value>` | Changes and saves one value |
 | `/tyrian kb reset` | Back to 1.8 values |

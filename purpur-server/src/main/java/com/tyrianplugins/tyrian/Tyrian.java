@@ -8,6 +8,8 @@ import com.tyrianplugins.tyrian.gameplay.CombatTag;
 import com.tyrianplugins.tyrian.gameplay.GameplayListener;
 import com.tyrianplugins.tyrian.perf.LoadGovernor;
 import com.tyrianplugins.tyrian.perf.SensingThrottle;
+import com.tyrianplugins.tyrian.qol.QolListener;
+import com.tyrianplugins.tyrian.qol.Trees;
 import com.tyrianplugins.tyrian.security.Alerts;
 import com.tyrianplugins.tyrian.security.OpGuard;
 import org.bukkit.Bukkit;
@@ -39,6 +41,8 @@ public final class Tyrian {
         plugins.registerEvents(new CombatListener(), TyrianPlugin.INSTANCE);
         plugins.registerEvents(new GameplayListener(), TyrianPlugin.INSTANCE);
         plugins.registerEvents(combatTag, TyrianPlugin.INSTANCE);
+        plugins.registerEvents(new QolListener(), TyrianPlugin.INSTANCE);
+        plugins.registerEvents(new Trees(), TyrianPlugin.INSTANCE);
 
         if (governor != null) {
             governor.restoreAll();
@@ -72,6 +76,8 @@ public final class Tyrian {
         Alerts.reload();
         CombatTag.reload();
         GameplayListener.reload();
+        QolListener.reload();
+        Trees.reload();
     }
 
     public static LoadGovernor governor() {
