@@ -13,14 +13,14 @@ const LEAN = ['-XX:+UseG1GC', '-XX:MaxGCPauseMillis=100', '-XX:+UseStringDedupli
 const CDS = ['-XX:+AutoCreateSharedArchive', '-XX:SharedArchiveFile=.tyrian-start-cache.jsa']
 const ARENAS = { MALLOC_ARENA_MAX: '2' }
 
+const BASE = ['-Xms512M', '-Xmx3G', ...LEAN]
+const COMPACT = '-XX:+UseCompactObjectHeaders'
 const VARIANTS = [
-  { name: 'Purpur, Java 21', jar: purpur, java: java21, flags: ['-Xms512M', '-Xmx3G'] },
-  { name: 'Tyrian, Java 21', jar: tyrian, java: java21, flags: ['-Xms512M', '-Xmx3G'], detail: true },
-  { name: 'Tyrian, start script of 1.6.0, Java 25', jar: tyrian, java: java25, flags: ['-Xms3G', '-Xmx3G', ...AIKAR, '-XX:+UseCompactObjectHeaders'] },
-  { name: 'Tyrian, Java 25, direct', jar: tyrian, java: java25, flags: ['-Xms512M', '-Xmx3G', '-XX:+UseCompactObjectHeaders'], direct: true },
-  { name: 'Tyrian, Java 25, direct + start cache', jar: tyrian, java: java25, flags: ['-Xms512M', '-Xmx3G', '-XX:+UseCompactObjectHeaders', ...CDS], direct: true },
-  { name: 'Tyrian, Java 25, direct + start cache + lean', jar: tyrian, java: java25, flags: ['-Xms512M', '-Xmx3G', '-XX:+UseCompactObjectHeaders', ...CDS, ...LEAN], direct: true, env: ARENAS },
-  { name: 'Tyrian, Java 21, direct + start cache + lean', jar: tyrian, java: java21, flags: ['-Xms512M', '-Xmx3G', ...CDS, ...LEAN], direct: true, env: ARENAS }
+  { name: 'Java 25, normal', jar: tyrian, java: java25, flags: [...BASE, COMPACT], env: ARENAS },
+  { name: 'Java 25, start cache (CDS)', jar: tyrian, java: java25, flags: [...BASE, COMPACT], direct: true, env: ARENAS, train: CDS, use: CDS },
+  { name: 'Java 25, start cache (AOT)', jar: tyrian, java: java25, flags: [...BASE, COMPACT], direct: true, env: ARENAS, train: ['-XX:AOTCacheOutput=start.aot'], use: ['-XX:AOTCache=start.aot'] },
+  { name: 'Java 21, normal', jar: tyrian, java: java21, flags: BASE, env: ARENAS },
+  { name: 'Java 21, start cache (CDS)', jar: tyrian, java: java21, flags: BASE, direct: true, env: ARENAS, train: CDS, use: CDS }
 ]
 
 const inJar = (jar, file) => execFileSync('unzip', ['-p', jar, `META-INF/${file}`]).toString().trim()
@@ -47,7 +47,7 @@ async function run (variant, folder, deep) {
   if (deep) {
     const bot = mineflayer.createBot({ host: '127.0.0.1', port: 25565, version: '1.21.11', auth: 'offline', username: 'Bench', physicsEnabled: false, viewDistance: 12 })
     bot.on('error', error => console.log(error.message))
-    await sleep(150000)
+    await sleep(90000)
     const rss = () => Number(fs.readFileSync(`/proc/${child.pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]) / 1024
     result.rss = rss()
     const jcmd = (...args) => execFileSync(path.join(variant.java, 'bin/jcmd'), [String(child.pid), ...args], { maxBuffer: 2 ** 28 }).toString()
@@ -76,7 +76,11 @@ for (const [index, variant] of VARIANTS.entries()) {
   if (process.env.PLUGINS) fs.cpSync(process.env.PLUGINS, path.join(folder, 'plugins'), { recursive: true })
   try {
     const first = await run({ ...variant, direct: false }, folder) // unpacks everything and creates the world
-    if (variant.direct) await run(variant, folder) // creates the start cache
+    if (variant.train) {
+      const trained = await run({ ...variant, flags: [...variant.flags, ...variant.train] }, folder)
+      console.log(variant.name, 'training', JSON.stringify(trained), fs.readdirSync(folder).filter(file => /jsa|aot/.test(file)).map(file => `${file} ${fs.statSync(path.join(folder, file)).size / 1048576} MB`))
+      variant.flags = [...variant.flags, ...variant.use]
+    }
     const times = []
     for (let i = 0; i < 3; i++) times.push((await run(variant, folder)).seconds)
     const deep = await run(variant, folder, true)
