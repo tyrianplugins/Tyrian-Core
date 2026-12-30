@@ -1,5 +1,6 @@
 package com.tyrianplugins.tyrian.qol;
 
+import com.tyrianplugins.tyrian.Messages;
 import com.tyrianplugins.tyrian.TyrianConfig;
 import com.tyrianplugins.tyrian.TyrianPlugin;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -7,7 +8,6 @@ import java.util.function.Predicate;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -173,7 +173,7 @@ public final class QolListener implements Listener {
         if (left <= 0 || !crosses(before, left, max / 10) && !crosses(before, left, max * 3 / 100)) {
             return;
         }
-        event.getPlayer().sendActionBar(MiniMessage.miniMessage().deserialize(TyrianConfig.string("messages.durability-low"),
+        event.getPlayer().sendActionBar(Messages.get(event.getPlayer(), "durability-low",
             Placeholder.component("item", item.effectiveName()), Placeholder.unparsed("left", String.valueOf(left))));
         event.getPlayer().playSound(WARNING);
     }
@@ -188,7 +188,7 @@ public final class QolListener implements Listener {
             return;
         }
         final Location location = event.getEntity().getLocation();
-        event.getEntity().sendMessage(MiniMessage.miniMessage().deserialize(TyrianConfig.string("messages.death-location"),
+        event.getEntity().sendMessage(Messages.get(event.getEntity(), "death-location",
             Placeholder.unparsed("x", String.valueOf(location.getBlockX())), Placeholder.unparsed("y", String.valueOf(location.getBlockY())),
             Placeholder.unparsed("z", String.valueOf(location.getBlockZ())), Placeholder.component("world", Component.text(location.getWorld().getName()))));
     }

@@ -50,6 +50,8 @@ To build locally: JDK 21, then `./gradlew applyAllPatches`, then `./gradlew crea
 | | Op guard: reports (or blocks) plugins that give operator, whichever way they do it | alert |
 | | Operator approval: only approved players can be operator, every approval sends an alert | on |
 | | Discord webhook alerts | not set |
+| Antibot | New players join twice and must move like a real client; similar names and join floods are refused | on |
+| Languages | English and Hungarian texts, chosen by the player's game | auto |
 | Anti-grief | Block log with rollback, alerts for mass destruction | on |
 | | Limits for new players, explosion protection | off |
 | Quality of life | Double doors open together, hotbar refill, durability warning, death location | on |
@@ -65,6 +67,7 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian status` | Tick time, load level, active modules |
 | `/tyrian reload` | Reloads `tyrian.yml` |
 | `/tyrian firewall [plugin]` | Which plugin contacted which host |
+| `/tyrian antibot [on \| off]` | State of the antibot, or switch attack mode by hand |
 | `/tyrian lag` | The most crowded chunks |
 | `/tyrian rollback <player> <minutes> [preview]` | Undoes a player's block changes |
 | `tyrian plugin restore <plugin>` | Puts a contained plugin back, **console only** |
@@ -93,6 +96,19 @@ It is then cut off from the network and the console at once. In the next tick it
 **What cannot be undone:** items, money, world changes, files other than plugin jars, and anything that was already sent out. If a backdoor was caught, change your passwords and check the machine.
 
 **Limits:** the checks are built into plugin code as it loads. A plugin runs inside the same Java process as the server, so malware written specifically against Tyrian can get around them. Player IPs can still be read through Minecraft's internal code.
+
+## Antibot
+
+| Step | Who | What happens |
+|---|---|---|
+| 1 | Played before, whitelisted or operator | Joins directly, only the limit per IP address applies |
+| 2 | New player, first join | Sent back with "Please join the server again!" |
+| 3 | New player, second join | Gets in, a tiny push checks the movement within about two seconds |
+| 4 | Passed | Never checked again |
+
+During an attack, step 3 also needs a refresh of the server list, and only a few new players get in every 10 seconds.
+
+**Limits:** bots that simulate Minecraft's movement and come back slowly can pass. Behind Velocity or BungeeCord the proxy needs its own antibot, because bots reach it first. Nothing in a Minecraft server stops a DDoS that fills the network connection.
 
 ## Anti-grief
 

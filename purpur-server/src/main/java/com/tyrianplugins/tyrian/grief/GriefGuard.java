@@ -1,5 +1,6 @@
 package com.tyrianplugins.tyrian.grief;
 
+import com.tyrianplugins.tyrian.Messages;
 import com.tyrianplugins.tyrian.TyrianConfig;
 import com.tyrianplugins.tyrian.security.Alerts;
 import java.util.ArrayDeque;
@@ -10,7 +11,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Material;
 import org.bukkit.Statistic;
@@ -94,7 +94,7 @@ public final class GriefGuard implements Listener {
             this.stoppedUntil.remove(player.getUniqueId());
             return false;
         }
-        player.sendActionBar(MiniMessage.miniMessage().deserialize(TyrianConfig.string("messages.grief-stopped")));
+        player.sendActionBar(Messages.get(player, "grief-stopped"));
         return true;
     }
 
@@ -107,7 +107,7 @@ public final class GriefGuard implements Listener {
         final int left = newPlayerMinutes - player.getStatistic(Statistic.PLAY_ONE_MINUTE) / 1200; // counts ticks despite its name
         if (left > 0) {
             event.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
-            player.sendActionBar(MiniMessage.miniMessage().deserialize(TyrianConfig.string("messages.grief-new-player"), Placeholder.unparsed("minutes", String.valueOf(left))));
+            player.sendActionBar(Messages.get(player, "grief-new-player", Placeholder.unparsed("minutes", String.valueOf(left))));
         }
     }
 

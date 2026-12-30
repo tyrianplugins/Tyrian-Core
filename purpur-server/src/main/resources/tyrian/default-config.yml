@@ -1,6 +1,30 @@
 # Tyrian configuration. Apply changes with /tyrian reload (no restart needed unless noted).
 # Everything Purpur, Paper and Spigot offer still lives in their own files.
 
+# Language of the texts players see: "en", "hu", or "auto".
+# auto = Hungarian for players whose game is in Hungarian, English for everyone else. Kick screens show both.
+language: "auto"
+
+antibot:
+  enabled: true
+  # New players have to join a second time: "always", "attack" (only during a bot attack) or "off".
+  # Everyone who has played here before, whitelisted players and operators skip all checks.
+  rejoin: "always"
+  # Attack mode starts at this many joins by new players within 10 seconds. It ends after a quiet minute.
+  attack-at: 15
+  # New players let in per 10 seconds during an attack.
+  attack-join-limit: 5
+  # Joins from one IP address within 10 seconds. 0 = no limit
+  joins-per-ip: 5
+  # This many new names that differ only in digits (Bot_12, Bot_13) within a minute are refused. 0 = off
+  similar-names: 4
+  # A tiny push shows whether a new player moves like a real client.
+  # Until then: no chat, commands, building or fighting.
+  movement-check:
+    enabled: true
+    timeout-seconds: 20
+    allowed-commands: ["login", "l", "register", "reg", "captcha", "premium"]
+
 combat:
   # Worlds where the 1.8 combat below is active. Use ["*"] for all worlds.
   legacy-worlds: ["*"]
@@ -205,7 +229,16 @@ qol:
   # Leaves disappear quickly once their tree is gone.
   fast-leaf-decay: false
 
+# Change a text here and it is used in every language.
 messages:
+  antibot-rejoin: "<gold><bold>Verification</bold></gold><newline><newline><white>Please join the server again!</white><newline><gray>This is only needed the first time."
+  antibot-rejoin-refresh: "<gold><bold>Verification</bold></gold><newline><newline><white>Refresh your server list, then join again!</white><newline><gray>Bots are attacking the server right now."
+  antibot-name: "<red>This name cannot join right now.</red><newline><gray>Many accounts with similar names are joining. Try again in 10 minutes."
+  antibot-busy: "<red>Too many new players are joining at once.</red><newline><gray>Try again in a minute."
+  antibot-too-fast: "<red>You are connecting too fast.</red><newline><gray>Wait a few seconds."
+  antibot-checking: "<yellow>Checking your connection, one moment..."
+  antibot-passed: "<green>Check complete, have fun!"
+  antibot-failed: "<red>The check failed.</red><newline><gray>Join again and move a little after joining."
   grief-stopped: "<red>Building is blocked for you at the moment"
   grief-new-player: "<red>You can use this in <minutes> minutes of playtime"
   death-location: "<gray>You died at <white><x> <y> <z></white> in <white><world>"

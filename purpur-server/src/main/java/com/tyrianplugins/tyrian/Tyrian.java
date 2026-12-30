@@ -1,6 +1,8 @@
 package com.tyrianplugins.tyrian;
 
 import com.mojang.logging.LogUtils;
+import com.tyrianplugins.tyrian.antibot.JoinGate;
+import com.tyrianplugins.tyrian.antibot.MovementCheck;
 import com.tyrianplugins.tyrian.combat.CombatListener;
 import com.tyrianplugins.tyrian.combat.LegacyCombat;
 import com.tyrianplugins.tyrian.command.TyrianCommand;
@@ -31,6 +33,8 @@ public final class Tyrian {
     private static final Logger LOGGER = LogUtils.getClassLogger();
     private static LoadGovernor governor;
     private static BlockLog blockLog;
+    private static MovementCheck movementCheck;
+    private static JoinGate joinGate;
 
     private Tyrian() {
     }
@@ -52,12 +56,16 @@ public final class Tyrian {
         if (blockLog == null) {
             blockLog = new BlockLog();
             blockLog.loadFiles();
+            movementCheck = new MovementCheck();
+            joinGate = new JoinGate(movementCheck);
         }
         final PluginManager plugins = Bukkit.getPluginManager();
         plugins.registerEvents(new CombatListener(), TyrianPlugin.INSTANCE);
         plugins.registerEvents(new GameplayListener(), TyrianPlugin.INSTANCE);
         plugins.registerEvents(combatTag, TyrianPlugin.INSTANCE);
         plugins.registerEvents(new QolListener(), TyrianPlugin.INSTANCE);
+        plugins.registerEvents(joinGate, TyrianPlugin.INSTANCE);
+        plugins.registerEvents(movementCheck, TyrianPlugin.INSTANCE);
         plugins.registerEvents(new GriefGuard(blockLog), TyrianPlugin.INSTANCE);
         plugins.registerEvents(new Trees(), TyrianPlugin.INSTANCE);
 
@@ -68,7 +76,12 @@ public final class Tyrian {
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, governor, 600L, 100L);
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, combatTag, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, ApprovedOperators::sweep, 100L, 100L);
-        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, () -> blockLog.flush(false), 100L, 100L);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, () -> {
+            blockLog.flush(false);
+            movementCheck.save(false);
+        }, 100L, 100L);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, movementCheck, 5L, 5L);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, () -> joinGate.tick(System.currentTimeMillis()), 20L, 20L);
 
         Bukkit.getOnlinePlayers().forEach(CombatListener::refresh);
         LOGGER.info("Tyrian ready. 1.8 combat: {}, load governor: {}, op guard: {}",
@@ -93,6 +106,9 @@ public final class Tyrian {
         LegacyCombat.reload();
         SensingThrottle.interval = TyrianConfig.integer("performance.idle-mob-sight-interval", 1, 20);
         OpGuard.reload();
+        Messages.reload();
+        JoinGate.reload();
+        MovementCheck.reload();
         Alerts.reload();
         Containment.reload();
         Firewall.reload();
@@ -110,7 +126,12 @@ public final class Tyrian {
     public static void stop() {
         if (blockLog != null) {
             blockLog.flush(true);
+            movementCheck.save(true);
         }
+    }
+
+    public static JoinGate joinGate() {
+        return joinGate;
     }
 
     public static BlockLog blockLog() {

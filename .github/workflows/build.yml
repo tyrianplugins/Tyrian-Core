@@ -50,7 +50,7 @@ jobs:
       - name: Boot test
         run: |
           mkdir -p boot/plugins && cd boot
-          printf 'online-mode=false\nlevel-type=minecraft\\:flat\nview-distance=3\nsimulation-distance=3\nserver-ip=127.0.0.1\n' > server.properties
+          printf 'online-mode=false\nlevel-type=minecraft\\:flat\nview-distance=3\nsimulation-distance=3\nserver-ip=127.0.0.1\nspawn-protection=0\n' > server.properties
           # A tiny backdoor that tries every way to get operator. The op guard has to stop all of them.
           java -Dpaperclip.patchonly=true -jar ../out/*.jar
           mkdir -p bd/classes plugins
@@ -136,6 +136,9 @@ jobs:
               kill -0 $server 2>/dev/null || break
               sleep 2
             done
+            if [ "${BOTS:-}" = yes ]; then
+              timeout 300 node ../scripts/bot-test/test.mjs console "$log" || echo failed > bots-failed
+            fi
             for command in "$@"; do echo "$command" >&3; sleep 2; done
             sleep 6
             echo stop >&3
@@ -193,6 +196,12 @@ jobs:
           grep -q 'was contained earlier and is not loaded' server3.log
           ! grep -q 'attack failed' server3.log
           grep -q 'Backdoor is back' server3.log
+
+          # Real clients: joining, fighting, building, and a bot attack.
+          rm -f plugins/*.jar
+          (cd ../scripts/bot-test && npm ci --no-audit --no-fund)
+          BOTS=yes boot server4.log 'tyrian antibot'
+          test ! -e bots-failed
 
       - name: Unit tests
         run: bash ./gradlew :purpur-server:test --tests 'com.tyrianplugins.tyrian.TyrianTestSuite' --stacktrace

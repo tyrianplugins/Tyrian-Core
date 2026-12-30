@@ -1,0 +1,167 @@
+// Usage: node test.mjs <console pipe> <server log>
+// Real clients check what unit tests cannot: joining, fighting, building.
+import fs from 'node:fs'
+import mineflayer from 'mineflayer'
+import protocol from 'minecraft-protocol'
+import vec3 from 'vec3'
+
+const { Vec3 } = vec3
+const [pipe, log] = process.argv.slice(2)
+const server = { host: '127.0.0.1', port: 25565, version: '1.21.11', auth: 'offline' }
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const command = async text => { fs.appendFileSync(pipe, text + '\n'); await sleep(400) }
+const logged = text => fs.readFileSync(log, 'utf8').includes(text)
+const failures = []
+
+function check (name, ok, detail = '') {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : ` (${detail})`}`)
+  if (!ok) failures.push(name)
+}
+
+async function until (condition, ms) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (condition()) return true
+  return condition()
+}
+
+/** Connects without any game logic. Resolves with the kick text, or with 'joined'. */
+function knock (username, keep) {
+  return new Promise(resolve => {
+    const client = protocol.createClient({ ...server, username })
+    client.on('error', error => resolve('error ' + error.message))
+    client.on('disconnect', packet => resolve(JSON.stringify(packet.reason)))
+    client.on('kick_disconnect', packet => resolve(JSON.stringify(packet.reason)))
+    client.on('login', () => { if (keep) keep.client = client; resolve('joined'); if (!keep) client.end() })
+    setTimeout(() => resolve('timeout'), 15000)
+  })
+}
+
+async function player (username, options = {}) {
+  const first = await knock(username)
+  check(`${username}: first join is sent back`, /join the server again/.test(first) && /Csatlakozz/.test(first), first.slice(0, 60))
+  await sleep(2500)
+  const bot = mineflayer.createBot({ ...server, username, ...options })
+  bot.on('error', error => console.log(username, 'error', error.message))
+  bot.on('kicked', reason => console.log(username, 'kicked', JSON.stringify(reason).slice(0, 200)))
+  bot.texts = []
+  bot.on('message', message => bot.texts.push(message.toString()))
+  let spawned = false
+  bot.once('spawn', () => { spawned = true })
+  check(`${username}: second join gets in`, await until(() => spawned, 20000))
+  check(`${username}: passes the movement check`, await until(() => logged(`${username} passed the movement check`), 15000))
+  return bot
+}
+
+async function hit (attacker, victim) {
+  const target = attacker.players[victim.username].entity
+  await attacker.lookAt(target.position.offset(0, 1.5, 0), true)
+  attacker.attack(target)
+}
+
+for (const rule of ['spawn_mobs', 'natural_health_regeneration']) await command(`gamerule ${rule} false`)
+await command('kill @e[type=!player]')
+
+const alice = await player('Alice')
+const bob = await player('Bob', { locale: 'hu_hu' })
+
+// ---- 1.8 combat ----
+const arena = async () => { await command('tp Alice 0.5 -60 0.5'); await command('tp Bob 0.5 -60 2.5 180 0'); await sleep(800) }
+const heal = async () => { await command('effect give Bob minecraft:instant_health 1 5'); await until(() => bob.health === 20, 3000) }
+await command('give Alice minecraft:diamond_sword')
+await sleep(500)
+alice.setQuickBarSlot(alice.inventory.items().find(item => item.name === 'diamond_sword').slot - 36)
+await arena()
+const ground = bob.entity.position.clone()
+let top = ground.y
+const watch = () => { top = Math.max(top, bob.entity.position.y) }
+bob.on('move', watch)
+await hit(alice, bob)
+await until(() => bob.health < 20, 2000)
+check('diamond sword does 8 damage', Math.abs(bob.health - 12) < 0.01, `health ${bob.health}`)
+await sleep(1200)
+check('victim is knocked back', bob.entity.position.z - ground.z > 1 && top - ground.y > 0.4, `${(bob.entity.position.z - ground.z).toFixed(2)} back, ${(top - ground.y).toFixed(2)} up`)
+bob.off('move', watch)
+
+await heal(); await arena()
+await hit(alice, bob); await sleep(550); await command('tp Bob 0.5 -60 2.5 180 0')
+await hit(alice, bob); await sleep(500)
+check('second hit has full strength', Math.abs(bob.health - 4) < 0.01, `health ${bob.health}`)
+
+await heal()
+await command('give Bob minecraft:diamond_sword')
+await sleep(700)
+bob.setQuickBarSlot(bob.inventory.items().find(item => item.name === 'diamond_sword').slot - 36)
+await arena()
+bob.activateItem()
+await sleep(500)
+await hit(alice, bob)
+await sleep(700)
+check('sword blocking halves the hit', Math.abs(bob.health - 15.5) < 0.01, `health ${bob.health}`)
+bob.deactivateItem()
+
+// ---- quality of life ----
+await command('tp Bob 20.5 -60 20.5'); await command('tp Alice 5.5 -60 3.5 180 0')
+for (const [x, hinge] of [[5, 'left'], [6, 'right']]) {
+  await command(`setblock ${x} -60 1 minecraft:oak_door[facing=north,half=lower,hinge=${hinge}]`)
+  await command(`setblock ${x} -59 1 minecraft:oak_door[facing=north,half=upper,hinge=${hinge}]`)
+}
+await sleep(500)
+const open = x => alice.blockAt(new Vec3(x, -60, 1)).getProperties().open
+await alice.activateBlock(alice.blockAt(new Vec3(5, -60, 1)))
+await sleep(800)
+check('double doors open together', String(open(5)) === 'true' && String(open(6)) === 'true', `${open(5)} ${open(6)}`)
+
+await command('item replace entity Alice hotbar.4 with minecraft:stone 1')
+await command('item replace entity Alice inventory.0 with minecraft:stone 5')
+alice.setQuickBarSlot(4)
+await sleep(500)
+await alice.placeBlock(alice.blockAt(new Vec3(5, -61, 5)), new Vec3(0, 1, 0))
+await sleep(800)
+check('hotbar refills', alice.heldItem?.name === 'stone' && alice.heldItem.count === 5, `${alice.heldItem?.count} ${alice.heldItem?.name}`)
+
+// ---- rollback ----
+const spot = new Vec3(21, -61, 21)
+const before = bob.blockAt(spot).name
+await bob.dig(bob.blockAt(spot))
+await sleep(500)
+check('Bob can dig', bob.blockAt(spot).name === 'air', bob.blockAt(spot).name)
+await command('tyrian rollback Bob 10')
+await sleep(1500)
+check('rollback restores the block', bob.blockAt(spot).name === before, bob.blockAt(spot).name)
+await command('tyrian rollback Alice 10')
+await sleep(1500)
+check('rollback removes placed blocks', alice.blockAt(new Vec3(5, -60, 5)).name === 'air', alice.blockAt(new Vec3(5, -60, 5)).name)
+
+// ---- languages ----
+await command('kill Bob'); await command('kill Alice')
+check('Hungarian text', await until(() => bob.texts.some(text => text.startsWith('Itt haltál meg')), 3000), bob.texts.slice(-2).join(' | '))
+check('English text', await until(() => alice.texts.some(text => text.startsWith('You died at')), 3000), alice.texts.slice(-2).join(' | '))
+await sleep(1500)
+
+// ---- antibot ----
+bob.quit()
+await sleep(1500)
+const again = {}
+check('known players join directly', await knock('Bob', again) === 'joined')
+again.client?.end()
+
+await knock('Statue'); await sleep(2500)
+const statue = {}
+check('Statue gets in on the second join', await knock('Statue', statue) === 'joined')
+check('a client without movement is kicked', await until(() => logged('Statue did not move like a real client'), 30000))
+
+let answer = ''
+for (let i = 0; i < 4; i++) answer = await knock(`Bot_${1234 + i}`)
+check('similar names are refused', /name cannot join/.test(answer) && /Ezt a nevet/.test(answer), answer.slice(0, 60))
+
+const letters = 'abcdefghijklmnopqrst'
+const flood = await Promise.all([...letters].map(letter => knock(`Flood${letter}`)))
+check('nobody from a flood gets in', flood.every(text => text !== 'joined'))
+check('attack mode starts', await until(() => logged('Bot attack:'), 2000))
+await sleep(2500)
+check('without a server list refresh they stay out', /Refresh your server list/.test(await knock('Flooda')))
+check('players stay online during an attack', alice.entity !== undefined && alice._client.state === 'play')
+await command('tyrian antibot off')
+
+alice.quit()
+console.log(failures.length === 0 ? 'ALL BOT TESTS PASSED' : `FAILED: ${failures.join(', ')}`)
+setTimeout(() => process.exit(failures.length === 0 ? 0 : 1), 500)

@@ -135,6 +135,11 @@ public final class TyrianConfig {
         return value == null ? "" : value;
     }
 
+    public static String defaultString(final String path) {
+        final org.bukkit.configuration.Configuration defaults = get().getDefaults();
+        return defaults == null ? null : defaults.getString(path);
+    }
+
     /** One of a few words. YAML turns an unquoted off into false, so that is accepted too. */
     public static String mode(final String path, final List<String> options, final String fallback) {
         final String value = string(path).trim().toLowerCase(Locale.ROOT);

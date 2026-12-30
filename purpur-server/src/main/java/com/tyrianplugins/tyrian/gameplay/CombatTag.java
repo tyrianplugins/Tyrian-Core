@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import com.tyrianplugins.tyrian.Messages;
 import com.tyrianplugins.tyrian.TyrianConfig;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -63,7 +63,7 @@ public final class CombatTag implements Listener, Runnable {
         label = label.substring(label.indexOf(':') + 1);
         if (blocked.contains(label)) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage(MiniMessage.miniMessage().deserialize(TyrianConfig.string("messages.combat-command-blocked")));
+            event.getPlayer().sendMessage(Messages.get(event.getPlayer(), "combat-command-blocked"));
         }
     }
 
@@ -103,8 +103,8 @@ public final class CombatTag implements Listener, Runnable {
             }
             if (player != null) {
                 player.sendActionBar(left <= 0
-                    ? MiniMessage.miniMessage().deserialize(TyrianConfig.string("messages.combat-over"))
-                    : MiniMessage.miniMessage().deserialize(TyrianConfig.string("messages.combat-tagged"),
+                    ? Messages.get(player, "combat-over")
+                    : Messages.get(player, "combat-tagged",
                         Placeholder.unparsed("seconds", String.valueOf((left + 999) / 1000))));
             }
         }

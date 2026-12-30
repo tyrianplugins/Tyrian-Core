@@ -174,6 +174,53 @@ public class TyrianTestSuite {
     }
 
     @Test
+    void joinGate() throws Exception {
+        System.setProperty("tyrian.config", this.dir.resolve("gate.yml").toString());
+        TyrianConfig.load();
+        com.tyrianplugins.tyrian.antibot.JoinGate.reload();
+        final var gate = new com.tyrianplugins.tyrian.antibot.JoinGate(null);
+        final Method check = gate.getClass().getDeclaredMethod("check", String.class, java.util.UUID.class, java.net.InetAddress.class, boolean.class, long.class);
+        check.setAccessible(true);
+        final var home = java.net.InetAddress.getByName("203.0.113.7");
+        final var id = java.util.UUID.randomUUID();
+        long now = 1_000_000;
+        assertEquals(null, check.invoke(gate, "Veteran", java.util.UUID.randomUUID(), home, true, now));
+        assertEquals("antibot-rejoin", check.invoke(gate, "Newbie", id, home, false, now));
+        assertEquals("antibot-rejoin", check.invoke(gate, "Newbie", id, home, false, now + 100)); // too fast for a person
+        assertEquals(null, check.invoke(gate, "Newbie", id, home, false, now + 5000));
+
+        now += 100_000;
+        String last = null;
+        for (int i = 0; i < 4; i++) {
+            last = (String) check.invoke(gate, "Bot_" + (1234 + i), java.util.UUID.randomUUID(), java.net.InetAddress.getByName("198.51.100." + i), false, now);
+        }
+        assertEquals("antibot-name", last);
+        assertEquals("antibot-name", check.invoke(gate, "Bot_99", java.util.UUID.randomUUID(), home, false, now + 1000));
+        assertEquals("antibot-rejoin", check.invoke(gate, "Botond", java.util.UUID.randomUUID(), home, false, now + 1000)); // no digits, somebody real
+
+        for (int i = 0; i < 6; i++) { // one address knocking all the time
+            last = (String) check.invoke(gate, "Veteran", id, java.net.InetAddress.getByName("192.0.2.1"), true, now + i);
+        }
+        assertEquals("antibot-too-fast", last);
+    }
+
+    @Test
+    void everyTextHasAHungarianVersion() throws Exception {
+        System.setProperty("tyrian.config", this.dir.resolve("texts.yml").toString());
+        TyrianConfig.load();
+        final var defaults = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(TyrianConfig.class.getResourceAsStream("/tyrian/default-config.yml"), StandardCharsets.UTF_8));
+        final Method text = Messages.class.getDeclaredMethod("text", String.class, boolean.class);
+        text.setAccessible(true);
+        final var keys = defaults.getConfigurationSection("messages").getKeys(false);
+        assertTrue(keys.size() >= 15);
+        for (final String key : keys) {
+            assertFalse(text.invoke(null, key, true).equals(text.invoke(null, key, false)));
+        }
+        TyrianConfig.set("messages.antibot-busy", "Custom");
+        assertEquals("Custom", text.invoke(null, "antibot-busy", true));
+    }
+
+    @Test
     void wildcardGrants() throws Exception {
         final Method grants = OpGuard.class.getDeclaredMethod("grantsEverything", String.class, String.class);
         grants.setAccessible(true);

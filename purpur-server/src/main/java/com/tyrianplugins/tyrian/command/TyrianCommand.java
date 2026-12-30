@@ -49,7 +49,7 @@ public final class TyrianCommand extends Command {
     }
 
     public TyrianCommand() {
-        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | op | plugin | firewall | lag | rollback | testalert>", List.of());
+        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | op | plugin | firewall | lag | rollback | antibot | testalert>", List.of());
         for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.rollback", "tyrian.grief.bypass", "tyrian.combat.bypass")) {
             if (Bukkit.getPluginManager().getPermission(name) == null) {
                 Bukkit.getPluginManager().addPermission(new Permission(name, name.equals("tyrian.combat.bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
@@ -76,6 +76,12 @@ public final class TyrianCommand extends Command {
             }
             case "plugin" -> this.restorePlugin(sender, args);
             case "firewall" -> this.firewall(sender, args);
+            case "antibot" -> {
+                if (args.length == 2 && (args[1].equalsIgnoreCase("on") || args[1].equalsIgnoreCase("off"))) {
+                    Tyrian.joinGate().force(args[1].equalsIgnoreCase("on"));
+                }
+                line(sender, "Antibot", Tyrian.joinGate().describe());
+            }
             case "lag" -> LagReport.send(sender);
             case "rollback" -> this.rollback(sender, args);
             case "op" -> this.operators(sender, args);
@@ -93,6 +99,7 @@ public final class TyrianCommand extends Command {
             : sender instanceof final Player player ? (LegacyCombat.active(player) ? "on in this world" : "off in this world") : "on");
         line(sender, "Op guard", OpGuard.mode());
         line(sender, "Op approval", ApprovedOperators.active() ? "on, " + ApprovedOperators.list().size() + " approved" : "off");
+        line(sender, "Antibot", Tyrian.joinGate().describe());
         line(sender, "Plugin scanner", TyrianConfig.bool("security.plugin-scanner.enabled") ? "on" : "off");
     }
 
@@ -257,9 +264,9 @@ public final class TyrianCommand extends Command {
             return List.of();
         }
         final Stream<String> options = switch (args.length) {
-            case 1 -> Stream.of("status", "reload", "kb", "op", "plugin", "firewall", "lag", "rollback", "testalert");
+            case 1 -> Stream.of("status", "reload", "kb", "op", "plugin", "firewall", "lag", "rollback", "antibot", "testalert");
             case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("reset"))
-                : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
+                : args[0].equalsIgnoreCase("antibot") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
             default -> Stream.empty();
         };
         final String typed = args[args.length - 1].toLowerCase(Locale.ROOT);

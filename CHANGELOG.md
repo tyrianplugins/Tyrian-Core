@@ -2,6 +2,21 @@
 
 Every change to the core gets a section here. The newest one becomes the text of the GitHub release, and the build fails if it is missing.
 
+## 1.4.0 (2026-12-30)
+
+**Antibot, and texts in English and Hungarian.**
+
+### Added
+- **Antibot.** New players join twice: the first join is sent back with a friendly message. Then a tiny push shows whether their client moves like a real one; until it does, they cannot chat, use commands, build or fight. Players who have been on the server before notice nothing.
+- **Name patterns:** waves of names such as `Bot_1234` and `Bot_1235` are refused for 10 minutes.
+- **Attack mode** starts by itself when many new players join at once, limits new joins, asks for a server list refresh and sends an alert when it starts and ends. `/tyrian antibot` shows the state, `on` and `off` switch it by hand.
+- **Languages:** `language: "auto"`, `"en"` or `"hu"`. Auto shows Hungarian to players whose game is in Hungarian. Texts you changed yourself stay as they are.
+- **Real players in the build:** bots now join, fight, block with a sword, open doors, dig and are rolled back before every release.
+
+### Check after updating
+- On a server that uses a proxy without IP forwarding, limits per IP address are skipped, because everybody has the proxy's address.
+- If a login plugin uses other commands than `/login` and `/register`, add them to `antibot.movement-check.allowed-commands`.
+
 ## 1.3.0 (2026-12-30)
 
 **The security release.** Plugins are now watched while they run, and a caught backdoor is removed and undone.
