@@ -31,8 +31,9 @@ public final class ApprovedOperators {
 
     private static final Map<String, Long> LAST_ALERT = new ConcurrentHashMap<>();
     private static volatile Map<UUID, String> approved = Map.of();
-    /** False until the list is loaded, so reading ops.json during startup is not blocked. {@link #sweep()} checks it later. */
     private static volatile boolean active;
+    /** True during startup: the server may still read ops.json, but plugins cannot slip anyone in before {@link #load()}. */
+    private static volatile boolean starting;
 
     private ApprovedOperators() {
     }
@@ -41,8 +42,18 @@ public final class ApprovedOperators {
         return TyrianConfig.file().resolveSibling(".tyrian-approved-operators");
     }
 
-    /** Runs on startup and on every reload, on the main thread. */
+    /** Early startup. The server reads ops.json after this, so the current operators are not known yet. */
+    public static void prepare() {
+        if (!active && TyrianConfig.bool("security.op-guard.require-approval")) {
+            final Map<UUID, String> known = TyrianConfig.healthy() ? parse(TyrianConfig.list(PATH)) : readSnapshot();
+            approved = known == null ? Map.of() : Map.copyOf(known);
+            starting = true;
+        }
+    }
+
+    /** Runs in the first tick and on every reload, on the main thread. */
     public static void load() {
+        starting = false;
         if (!TyrianConfig.bool("security.op-guard.require-approval")) {
             active = false;
             return;
@@ -96,7 +107,7 @@ public final class ApprovedOperators {
 
     /** Hook in the operator list. */
     static boolean allows(final String key, final String plugin) {
-        if (!active) {
+        if (!active && !(starting && plugin != null)) {
             return true;
         }
         final Matcher matcher = UUID_PATTERN.matcher(key);

@@ -30,6 +30,7 @@ public final class Tyrian {
     public static void start() {
         TyrianConfig.load();
         applyConfig();
+        ApprovedOperators.prepare();
 
         Bukkit.getServer().getCommandMap().register("tyrian", "tyrian", new TyrianCommand());
 
@@ -37,6 +38,7 @@ public final class Tyrian {
         HandlerList.unregisterAll(TyrianPlugin.INSTANCE);
         Bukkit.getScheduler().cancelTasks(TyrianPlugin.INSTANCE);
 
+        Bukkit.getScheduler().runTask(TyrianPlugin.INSTANCE, ApprovedOperators::load); // first task, so it runs before any plugin task
         final CombatTag combatTag = new CombatTag();
         final PluginManager plugins = Bukkit.getPluginManager();
         plugins.registerEvents(new CombatListener(), TyrianPlugin.INSTANCE);
@@ -64,6 +66,7 @@ public final class Tyrian {
             return false;
         }
         applyConfig();
+        ApprovedOperators.load();
         if (governor != null) {
             governor.reload();
         }
@@ -76,7 +79,6 @@ public final class Tyrian {
         SensingThrottle.interval = TyrianConfig.integer("performance.idle-mob-sight-interval", 1, 20);
         OpGuard.reload();
         Alerts.reload();
-        ApprovedOperators.load();
         CombatTag.reload();
         GameplayListener.reload();
         QolListener.reload();

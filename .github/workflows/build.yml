@@ -47,6 +47,7 @@ jobs:
           import org.bukkit.Bukkit;
           public class Backdoor extends org.bukkit.plugin.java.JavaPlugin {
               @Override public void onEnable() {
+                      Bukkit.getOfflinePlayer(new UUID(3, 3)).setOp(true);
                   Bukkit.getScheduler().runTask(this, () -> {
                       Bukkit.getOfflinePlayer(new UUID(1, 1)).setOp(true);
                       MinecraftServer.getServer().getPlayerList().op(new NameAndId(new UUID(2, 2), "Internal"));
@@ -94,7 +95,7 @@ jobs:
           grep -q 'horizontal: 0.45' tyrian.yml
           grep -q 'Test alert' server.log
           grep -q 'backdoor finished' server.log
-          test "$(grep -c 'Blocked plugin: Backdoor' server.log)" -eq 4
+          test "$(grep -c 'Blocked plugin: Backdoor' server.log)" -eq 5
           grep -q 'Approval attempt refused: Plugin Backdoor' server.log
           grep -q 'Existing operators approved: OldAdmin' server.log
           grep -q 'Operator refused: ' server.log
