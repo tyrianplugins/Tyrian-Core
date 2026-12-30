@@ -2,6 +2,12 @@
 
 Every change to the core gets a section here. The newest one becomes the text of the GitHub release, and the build fails if it is missing.
 
+## 1.5.1 (2026-12-30)
+
+### Added
+- **`/tyrian kb off`** switches to normal Minecraft knockback, `/tyrian kb on` back to 1.8 knockback. It works from the next hit, is saved, and keeps your values. The rest of the 1.8 combat is not affected.
+- `/tyrian kb` shows whether 1.8 knockback is on.
+
 ## 1.5.0 (2026-12-30)
 
 **The performance release**, and the first one with measurements.

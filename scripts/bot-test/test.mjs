@@ -106,6 +106,23 @@ await sleep(700)
 check('sword blocking halves the hit', Math.abs(bob.health - 15.5) < 0.01, `health ${bob.health}`)
 bob.deactivateItem()
 
+// A value nobody could miss: it must only count while 1.8 knockback is on.
+const push = async () => {
+  await heal(); await arena()
+  bob.pushes.length = 0
+  await hit(alice, bob)
+  await until(() => bob.pushes.length > 0, 2000)
+  await sleep(700)
+  return Math.max(...bob.pushes.map(([x, , z]) => Math.hypot(x, z)))
+}
+await command('tyrian kb horizontal 2')
+await command('tyrian kb off')
+const off = await push()
+await command('tyrian kb on')
+const on = await push()
+await command('tyrian kb reset')
+check('/tyrian kb off and on', off > 0.1 && off < 1 && on > 1.5, `off ${off.toFixed(2)}, on ${on.toFixed(2)}`)
+
 // ---- quality of life ----
 await command('tp Bob 20.5 -60 20.5'); await command('tp Alice 5.5 -60 3.5 180 0')
 for (const [x, hinge] of [[5, 'left'], [6, 'right']]) {

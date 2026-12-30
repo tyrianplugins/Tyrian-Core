@@ -81,6 +81,7 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian op list` | Approved operators |
 | `tyrian op approve <player>` / `revoke <player>` | Changes the list, **console only** |
 | `/tyrian testalert` | Sends a test alert to the console, staff and Discord |
+| `/tyrian kb <on \| off>` | 1.8 knockback on, or normal Minecraft knockback |
 | `/tyrian kb` | Shows knockback values |
 | `/tyrian kb <name> <value>` | Changes and saves one value |
 | `/tyrian kb reset` | Back to 1.8 values |

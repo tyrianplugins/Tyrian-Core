@@ -256,10 +256,19 @@ public final class TyrianCommand extends Command {
 
     private void knockback(final CommandSender sender, final String[] args) {
         if (args.length == 1) {
+            line(sender, "1.8 knockback", !LegacyCombat.enabled() ? "off, because combat.legacy.enabled is false"
+                : LegacyCombat.settings().knockback() ? "on" : "off, using normal Minecraft knockback");
             KNOCKBACK.forEach((key, vanilla) -> line(sender, key, TyrianConfig.decimal(KB + key, 0, 4) + " (1.8: " + vanilla + ")"));
             return;
         }
         final String key = args[1].toLowerCase(Locale.ROOT);
+        if (args.length == 2 && (key.equals("on") || key.equals("off"))) {
+            TyrianConfig.set(KB + "enabled", key.equals("on"));
+            TyrianConfig.save();
+            LegacyCombat.reload();
+            sender.sendMessage(Component.text(key.equals("on") ? "1.8 knockback is on" : "1.8 knockback is off. Players now get normal Minecraft knockback, your values are kept", NamedTextColor.GREEN));
+            return;
+        }
         if (args.length == 2 && key.equals("reset")) {
             KNOCKBACK.forEach((name, vanilla) -> TyrianConfig.set(KB + name, vanilla));
         } else if (args.length == 3 && KNOCKBACK.containsKey(key)) {
@@ -277,12 +286,12 @@ public final class TyrianCommand extends Command {
             }
             TyrianConfig.set(KB + key, value);
         } else {
-            sender.sendMessage(Component.text("Usage: /tyrian kb [reset | <" + String.join(" | ", KNOCKBACK.keySet()) + "> <value>]", NamedTextColor.RED));
+            sender.sendMessage(Component.text("Usage: /tyrian kb [on | off | reset | <" + String.join(" | ", KNOCKBACK.keySet()) + "> <value>]", NamedTextColor.RED));
             return;
         }
         TyrianConfig.save();
         LegacyCombat.reload();
-        sender.sendMessage(Component.text("Knockback updated, active from the next hit", NamedTextColor.GREEN));
+        sender.sendMessage(Component.text("Knockback updated, active from the next hit" + (LegacyCombat.settings().knockback() ? "" : ". 1.8 knockback is off, turn it on with /tyrian kb on"), NamedTextColor.GREEN));
     }
 
     private static void line(final CommandSender sender, final String name, final String value) {
@@ -296,7 +305,7 @@ public final class TyrianCommand extends Command {
         }
         final Stream<String> options = switch (args.length) {
             case 1 -> Stream.of("status", "reload", "kb", "op", "plugin", "firewall", "lag", "rollback", "antibot", "memory", "optimize", "testalert");
-            case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("reset"))
+            case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("on", "off", "reset"))
                 : args[0].equalsIgnoreCase("optimize") ? Stream.of("apply", "undo") : args[0].equalsIgnoreCase("antibot") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
             default -> Stream.empty();
         };
