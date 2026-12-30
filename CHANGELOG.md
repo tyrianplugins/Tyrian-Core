@@ -2,6 +2,28 @@
 
 Every change to the core gets a section here. The newest one becomes the text of the GitHub release, and the build fails if it is missing.
 
+## 1.6.0 (2026-12-30)
+
+**The security release.**
+
+### Added
+- **`/tyrian plugin info <plugin>`**: version, file, hash, scan result, contacted websites, console commands and everything it was caught doing. `/tyrian plugin list` sorts all plugins by suspicion.
+- **Malware list:** jars and single classes are compared with known malicious files before any plugin runs. The shared list is [malware-hashes.txt](malware-hashes.txt), your own hashes go into `tyrian-malware-hashes.txt`. The shared list is empty at the start. Turn the download off with `security.malware-list.download`.
+- **Staff log:** commands of operators, the console and RCON go to `logs/tyrian-staff.log` and to Discord, with a webhook of its own if you like. Login and password commands are never logged.
+- **Dupe alert:** tells you when a player suddenly owns many diamonds, netherite, totems, shulker boxes and so on that did not come from a chest or the ground. It only alerts, it never takes anything.
+
+### Improved firewall
+- Rules for single plugins, from the console: `tyrian firewall allow | block <plugin> <host>`.
+- `tyrian firewall lock` allows what every plugin has contacted so far and blocks everything new.
+- Remembers contacted hosts over restarts, and how often.
+- Also covers name lookups, code that a plugin downloads and runs later, and UDP of contained plugins.
+- Reports connections to bare IP addresses and plugins that open a port.
+
+### Improved scanner
+- **Far fewer false alarms.** Tested with popular plugins, the old scoring warned about EssentialsX, CoreProtect, WorldGuard and six others. Things that good plugins do too now count 2 points together at most. This also lowers the risk that containment stops a good plugin.
+- New: hidden web addresses, hidden calls, web addresses without a name, confusing class names, and chat commands that give operator or start programs.
+- A weekly check starts the server with popular plugins to keep it that way.
+
 ## 1.5.2 (2026-12-30)
 
 ### Added

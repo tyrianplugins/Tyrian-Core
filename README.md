@@ -50,6 +50,9 @@ To build locally: JDK 21, then `./gradlew applyAllPatches`, then `./gradlew crea
 | | Containment: a caught backdoor is disabled, quarantined and undone | on |
 | | Plugin jars are scanned before any of their code runs | on |
 | | Known malware is moved to `plugins/.tyrian-quarantine` | on |
+| | Jars and classes on the [malware list](malware-hashes.txt) never run | on |
+| | Staff log: commands of operators and the console, in a file and on Discord | on |
+| | Dupe alert for diamonds, netherite, totems, shulker boxes and more | on |
 | | Warning when a jar changed but its version did not | on |
 | | Op guard: reports (or blocks) plugins that give operator, whichever way they do it | alert |
 | | Operator approval: only approved players can be operator, every approval sends an alert | on |
@@ -71,6 +74,10 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian status` | Tick time, load level, active modules |
 | `/tyrian reload` | Reloads `tyrian.yml` |
 | `/tyrian firewall [plugin]` | Which plugin contacted which host |
+| `tyrian firewall <allow \| block> <plugin> <host>` | A rule for one plugin, `*` for all hosts, **console only** |
+| `tyrian firewall lock` | Allows only what plugins have contacted so far, **console only** |
+| `/tyrian plugin list` | All plugins, the most suspicious first |
+| `/tyrian plugin info <plugin>` | Everything known about a plugin |
 | `/tyrian antibot [on \| off]` | State of the antibot, or switch attack mode by hand |
 | `/fps <off \| medium \| max>` | For every player: more FPS |
 | `/tyrian optimize [apply \| undo]` | Faster server settings |
@@ -87,7 +94,7 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian kb <name> <value>` | Changes and saves one value |
 | `/tyrian kb reset` | Back to 1.8 values |
 
-`tyrian.command`, `tyrian.alerts`, `tyrian.rollback` and `tyrian.grief.bypass` (operators), `tyrian.combat.bypass` (nobody).
+`tyrian.command`, `tyrian.alerts`, `tyrian.rollback` and `tyrian.grief.bypass` (operators), `tyrian.combat.bypass` and `tyrian.dupe.bypass` (nobody). Commands of players with `tyrian.staff` (operators) are logged.
 
 ## Performance
 
@@ -100,6 +107,18 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | Tyrian + optimize, Java 25 | 23.3 ms (-15%) | **553 MB (-12%)** | 329 (-30%) |
 
 Measured with [this benchmark](scripts/benchmark/bench.mjs): four players, 1200 mobs, the same world, one minute average on a shared GitHub machine. Differences of about one millisecond are noise.
+
+**Where the time goes** (Java Flight Recorder, same test, share of the main thread):
+
+| Share | What |
+|---|---|
+| 78% | Mobs and other entities, of which: |
+| 38% | - zombies |
+| 13% | - villagers |
+| 13% | - path finding of all mobs |
+| 12% | Chunks: random ticks, spawning, sending |
+
+So fewer mobs help more than any other setting. `/tyrian lag` shows where they are.
 
 - **More speed:** set `performance.idle-mobs.only-under-load: false`. Idle mobs further than 16 blocks away then always move more slowly, which players can see.
 - **Less memory:** fewer chunks help most, so lower `view-distance`. Java 25 with the start script saves a little more.
@@ -114,7 +133,7 @@ A plugin is contained at 10 points (`security.containment.score`). Its jar scan 
 | 10 | Contacted a known malware address, or tried to approve an operator |
 | 7 | Tried to make an unapproved player operator, or gave `*` through the console |
 | 5 | Tried to start a program |
-| 2 | Tried to look up the server's own IP address |
+| 2 | Tried to look up the server's own IP address, or connected to a bare IP address |
 
 It is then cut off from the network and the console at once. In the next tick it is disabled, its jar goes to `plugins/.tyrian-quarantine`, and its operators, permissions, whitelist and ban changes and LuckPerms grants are undone. Plugin jars it changed are restored from `plugins/.tyrian-backup`.
 
@@ -135,6 +154,18 @@ During an attack, step 3 also needs a refresh of the server list, and only a few
 
 **Limits:** bots that simulate Minecraft's movement and come back slowly can pass. Behind Velocity or BungeeCord the proxy needs its own antibot, because bots reach it first. Nothing in a Minecraft server stops a DDoS that fills the network connection.
 
+## Firewall
+
+By default it only logs, and blocks known malware. For a strict server, let it run for a few days, check `/tyrian firewall`, then type `tyrian firewall lock` into the console. New or updated plugins that need another host then have to be allowed by hand.
+
+## Dupe alert
+
+It compares what players own every five seconds. Blocks count as nine items, and shulker boxes and bundles are opened. Taking things from a chest or the ground is fine. Kits, shops and `/give` look the same as a dupe, so raise the limits under `security.dupe-alert.limits` or give `tyrian.dupe.bypass` if you use them a lot. Mining and trading rarely reach the limits. Items duplicated inside a chest or on the ground are not noticed.
+
+## Malware list
+
+The shared list is downloaded from this repository at every start, and nothing is sent. Whoever controls this repository can therefore stop a plugin on your server. If you do not want that, set `security.malware-list.download: false` and only use your own file. A match goes to `plugins/.tyrian-quarantine` and can be put back.
+
 ## Anti-grief
 
 `/tyrian rollback Steve 30` undoes what Steve changed in the last 30 minutes, newest first. Blocks that somebody else changed afterwards are skipped. Contents of chests are not restored, and neither are liquids that flowed or fire that spread. Add `preview` to only count.
@@ -153,15 +184,15 @@ Each rule counts once per jar. Jars are reported from 5 points (`report-score`).
 
 | Points | Rule |
 |---|---|
-| quarantine | Class or file that only exists in fractureiser, Skyrage, the javassist or the Thicc Industries backdoor |
+| quarantine | On the malware list, or a class or file that only exists in fractureiser, Skyrage, the javassist or the Thicc Industries backdoor |
 | 8 | Contains an address used by known malware |
-| 5 | Class hidden as another file type or as a folder; archive bomb |
-| 4 | Starts system processes |
-| 3 | Changes operator status; writes jar files; hidden archive; talks to pastebin or a Telegram bot |
-| 2 | Fixed Discord webhook; creates classes at runtime; damaged archive or classes |
-| 1 | Native code; opens a port; loads extra jars |
+| 5 | Class hidden as another file type or as a folder; archive bomb; a class that reads chat or commands and gives operator or starts programs |
+| 4 | Hidden (encoded) web address; hidden call to give operator or start programs |
+| 3 | Web address without a name; talks to pastebin or a Telegram bot |
+| 2 | Gives operator; fixed Discord webhook; hidden archive; confusing class names; damaged archive or classes |
+| 1 | Starts programs, writes jars, creates classes, loads native code or extra jars, opens a port. All of these together count 2 at most |
 
-A report is a reason to look closer, not a verdict: big legitimate plugins can reach 5 points. A clean result does not prove that a jar is safe either.
+A report is a reason to look closer, not a verdict. A clean result does not prove that a jar is safe either.
 
 ## Good to know
 

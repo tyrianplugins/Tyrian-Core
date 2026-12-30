@@ -21,10 +21,9 @@ for name in $(grep -oE 'Loading server plugin [A-Za-z0-9_-]+' server.log | awk '
 sleep 3
 echo stop >&3; exec 3>&-
 wait $server || true
-unzip -l plugins/viaversion.jar | head -20
 grep -E 'got |Security\]|Firewall\]|Tyrian|contained|plugin list' server.log || true
 sed -n '/tyrian plugin list\|^\[.*\]: [0-9]\+  /p' server.log
 echo '--- full log ---'; cat server.log
 echo '--- could not load ---'; grep -E "Could not load|Error occurred while enabling" server.log | cut -c1-250 || true
 grep -q 'Done (' server.log
-! grep -E 'Suspicious plugin jar|malware|Backdoor contained|Blocked plugin' server.log
+! grep -E 'Suspicious plugin jar|Backdoor contained|Blocked plugin|Unusual connection|quarantine|Could not load' server.log
