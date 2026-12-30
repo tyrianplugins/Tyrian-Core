@@ -96,6 +96,9 @@ public final class CombatListener implements Listener {
         }
 
         final boolean block = active && s.swordBlock();
+        if (!block && player.isHandRaised() && isBlockSword(player.getActiveItem())) {
+            player.clearActiveItem(); // stop a block that is going on right now
+        }
         for (final ItemStack item : player.getInventory().getContents()) {
             updateSword(item, block);
         }

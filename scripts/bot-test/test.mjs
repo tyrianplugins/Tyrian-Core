@@ -121,6 +121,24 @@ const off = await push()
 await command('tyrian kb on')
 const on = await push()
 await command('tyrian kb reset')
+
+// Turned off, nothing of the 1.8 combat may be left that could get in the way of other plugins.
+const state = async () => {
+  const start = fs.readFileSync(log, 'utf8').length
+  await command('attribute Alice minecraft:attack_speed get')
+  await command('execute if items entity Bob weapon.mainhand *[minecraft:consumable]')
+  await sleep(500)
+  const text = fs.readFileSync(log, 'utf8').slice(start)
+  await heal(); await arena(); await sleep(500)
+  await hit(alice, bob); await sleep(700)
+  return { speed: Number(text.match(/for entity Alice is ([\d.]+)/)?.[1]), marked: /Test passed/.test(text), unmarked: /Test failed/.test(text), health: bob.health }
+}
+await command('tyrian combat off')
+const vanilla = await state()
+check('/tyrian combat off is normal Minecraft', Math.abs(vanilla.speed - 1.6) < 0.01 && vanilla.unmarked && Math.abs(vanilla.health - 13) < 0.01, JSON.stringify(vanilla))
+await command('tyrian combat on')
+const legacy = await state()
+check('/tyrian combat on brings 1.8 back', legacy.speed > 100 && legacy.marked && Math.abs(legacy.health - 12) < 0.01, JSON.stringify(legacy))
 check('/tyrian kb off and on', off > 0.1 && off < 1 && on > 1.5, `off ${off.toFixed(2)}, on ${on.toFixed(2)}`)
 
 // ---- quality of life ----

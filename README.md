@@ -81,6 +81,7 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian op list` | Approved operators |
 | `tyrian op approve <player>` / `revoke <player>` | Changes the list, **console only** |
 | `/tyrian testalert` | Sends a test alert to the console, staff and Discord |
+| `/tyrian combat <on \| off>` | All of the 1.8 combat, or completely normal Minecraft combat |
 | `/tyrian kb <on \| off>` | 1.8 knockback on, or normal Minecraft knockback |
 | `/tyrian kb` | Shows knockback values |
 | `/tyrian kb <name> <value>` | Changes and saves one value |
@@ -164,7 +165,7 @@ A report is a reason to look closer, not a verdict: big legitimate plugins can r
 
 ## Good to know
 
-- Remove OldCombatMechanics and similar plugins, or turn off the matching options here. Both would change the same hits.
+- Using another combat or knockback plugin, such as OldCombatMechanics? Run `/tyrian combat off`, or turn off the matching options here. Otherwise both change the same hits.
 - Swords carry a small item component while blocking is on. It is removed again when the sword is in a player's inventory in a world with modern combat, or after blocking is turned off.
 - Protection enchantments, Resistance and golden apples keep their 1.21 behaviour.
 - Do not report problems to Purpur or Paper unless they also happen on their unmodified jars.

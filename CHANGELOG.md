@@ -2,6 +2,11 @@
 
 Every change to the core gets a section here. The newest one becomes the text of the GitHub release, and the build fails if it is missing.
 
+## 1.5.2 (2026-12-30)
+
+### Added
+- **`/tyrian combat off`** switches everything back to normal Minecraft combat at once, so other combat plugins get a clean base: attack cooldown, sweep hits, sounds, damage, armor, regeneration, hit immunity, ender pearl cooldown and knockback. Swords lose the marker for blocking. `/tyrian combat on` brings the 1.8 combat back with your settings.
+
 ## 1.5.1 (2026-12-30)
 
 ### Added

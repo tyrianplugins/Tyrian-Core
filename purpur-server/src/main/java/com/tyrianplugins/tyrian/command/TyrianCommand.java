@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 import com.tyrianplugins.tyrian.Tyrian;
 import com.tyrianplugins.tyrian.TyrianConfig;
 import com.tyrianplugins.tyrian.TyrianPlugin;
+import com.tyrianplugins.tyrian.combat.CombatListener;
 import com.tyrianplugins.tyrian.combat.LegacyCombat;
 import com.tyrianplugins.tyrian.grief.BlockLog;
 import com.tyrianplugins.tyrian.perf.LagReport;
@@ -51,7 +52,7 @@ public final class TyrianCommand extends Command {
     }
 
     public TyrianCommand() {
-        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | op | plugin | firewall | lag | rollback | antibot | memory | optimize | testalert>", List.of());
+        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | combat | kb | op | plugin | firewall | lag | rollback | antibot | memory | optimize | testalert>", List.of());
         for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.rollback", "tyrian.grief.bypass", "tyrian.combat.bypass")) {
             if (Bukkit.getPluginManager().getPermission(name) == null) {
                 Bukkit.getPluginManager().addPermission(new Permission(name, name.equals("tyrian.combat.bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
@@ -89,6 +90,7 @@ public final class TyrianCommand extends Command {
             case "lag" -> LagReport.send(sender);
             case "rollback" -> this.rollback(sender, args);
             case "op" -> this.operators(sender, args);
+            case "combat" -> this.combat(sender, args);
             case "kb" -> this.knockback(sender, args);
             default -> sender.sendMessage(Component.text("Usage: " + this.usageMessage, NamedTextColor.RED));
         }
@@ -254,9 +256,24 @@ public final class TyrianCommand extends Command {
         sender.sendMessage(Component.text(changed ? done : nothing, changed ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
     }
 
+    private void combat(final CommandSender sender, final String[] args) {
+        if (args.length == 2 && (args[1].equalsIgnoreCase("on") || args[1].equalsIgnoreCase("off"))) {
+            final boolean on = args[1].equalsIgnoreCase("on");
+            TyrianConfig.set("combat.legacy.enabled", on);
+            TyrianConfig.save();
+            LegacyCombat.reload();
+            Bukkit.getOnlinePlayers().forEach(CombatListener::refresh);
+            sender.sendMessage(Component.text(on ? "1.8 combat is on"
+                : "1.8 combat is off. Everything is normal Minecraft combat again, so other combat plugins can take over. Your settings are kept", NamedTextColor.GREEN));
+            return;
+        }
+        line(sender, "1.8 combat", LegacyCombat.enabled() ? "on" : "off, normal Minecraft combat");
+        sender.sendMessage(Component.text("Change it with /tyrian combat <on | off>", NamedTextColor.GRAY));
+    }
+
     private void knockback(final CommandSender sender, final String[] args) {
         if (args.length == 1) {
-            line(sender, "1.8 knockback", !LegacyCombat.enabled() ? "off, because combat.legacy.enabled is false"
+            line(sender, "1.8 knockback", !LegacyCombat.enabled() ? "off, because 1.8 combat is off (/tyrian combat on)"
                 : LegacyCombat.settings().knockback() ? "on" : "off, using normal Minecraft knockback");
             KNOCKBACK.forEach((key, vanilla) -> line(sender, key, TyrianConfig.decimal(KB + key, 0, 4) + " (1.8: " + vanilla + ")"));
             return;
@@ -266,7 +283,7 @@ public final class TyrianCommand extends Command {
             TyrianConfig.set(KB + "enabled", key.equals("on"));
             TyrianConfig.save();
             LegacyCombat.reload();
-            sender.sendMessage(Component.text(key.equals("on") ? "1.8 knockback is on" : "1.8 knockback is off. Players now get normal Minecraft knockback, your values are kept", NamedTextColor.GREEN));
+            sender.sendMessage(Component.text(key.equals("on") ? "1.8 knockback is on" : "1.8 knockback is off. Players now get normal Minecraft knockback, your values are kept. To turn off all of the 1.8 combat: /tyrian combat off", NamedTextColor.GREEN));
             return;
         }
         if (args.length == 2 && key.equals("reset")) {
@@ -304,9 +321,9 @@ public final class TyrianCommand extends Command {
             return List.of();
         }
         final Stream<String> options = switch (args.length) {
-            case 1 -> Stream.of("status", "reload", "kb", "op", "plugin", "firewall", "lag", "rollback", "antibot", "memory", "optimize", "testalert");
+            case 1 -> Stream.of("status", "reload", "combat", "kb", "op", "plugin", "firewall", "lag", "rollback", "antibot", "memory", "optimize", "testalert");
             case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("on", "off", "reset"))
-                : args[0].equalsIgnoreCase("optimize") ? Stream.of("apply", "undo") : args[0].equalsIgnoreCase("antibot") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
+                : args[0].equalsIgnoreCase("optimize") ? Stream.of("apply", "undo") : args[0].equalsIgnoreCase("antibot") || args[0].equalsIgnoreCase("combat") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
             default -> Stream.empty();
         };
         final String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
