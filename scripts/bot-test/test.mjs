@@ -35,11 +35,11 @@ function knock (username, keep) {
   })
 }
 
-async function player (username, options = {}) {
+async function player (username) {
   const first = await knock(username)
   check(`${username}: first join is sent back`, /join the server again/.test(first) && /Csatlakozz/.test(first), first.slice(0, 60))
   await sleep(2500)
-  const bot = mineflayer.createBot({ ...server, username, ...options })
+  const bot = mineflayer.createBot({ ...server, username })
   bot.on('error', error => console.log(username, 'error', error.message))
   bot.on('kicked', reason => console.log(username, 'kicked', JSON.stringify(reason).slice(0, 200)))
   // Since 1.21.9 velocity arrives in blocks per tick, but mineflayer 4.39 still divides it by 8000.
@@ -68,7 +68,8 @@ for (const rule of ['spawn_mobs', 'natural_health_regeneration']) await command(
 await command('kill @e[type=!player]')
 
 const alice = await player('Alice')
-const bob = await player('Bob', { locale: 'hu_hu' })
+const bob = await player('Bob')
+bob.setSettings({ locale: 'hu_hu' })
 
 // ---- 1.8 combat ----
 const arena = async () => { await command('tp Alice 0.5 -60 0.5'); await command('tp Bob 0.5 -60 2.5 180 0'); await sleep(800) }
