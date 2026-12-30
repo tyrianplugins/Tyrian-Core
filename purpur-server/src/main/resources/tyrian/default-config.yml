@@ -81,12 +81,13 @@ combat:
       extra-vertical: 0.1
 
 performance:
-  # Idle mobs that no player is close to tick only every few ticks. Mobs that fight, fall, swim,
-  # carry something or are on a lead always tick normally.
-  distant-mobs:
+  # Mobs that have nothing to do tick only every few ticks, and half as often again from twice the distance on.
+  # Mobs that fight, fall, swim, carry something or are on a lead always tick normally.
+  # Paper already puts most mobs to rest beyond 32 blocks, so this is about the ones closer than that.
+  idle-mobs:
     enabled: true
     # Blocks to the nearest player.
-    distance: 32
+    distance: 16
     tick-interval: 2
     # true = only while the load governor is at level 1 or higher.
     only-under-load: true
@@ -107,8 +108,36 @@ performance:
     min-simulation-distance: 4
     # Mob caps shrink by this share per level.
     mob-cap-reduction: 0.2
+    # Also react when this much of the memory is in use after a clean-up. Then the view distance shrinks too. 0 = off
+    raise-above-memory-percent: 85
+    min-view-distance: 5
     # Worlds the governor never touches.
     ignored-worlds: []
+
+# Fewer frames are lost when a player's game has less to draw. Players choose with /fps off, medium or max.
+# The nearest things stay visible, the rest is hidden but still there. Limits count per player.
+fps:
+  enabled: true
+  # Everyone who did not choose anything. Only extreme places reach these limits.
+  off:
+    # Dropped items, experience orbs, TNT and falling blocks, and armor stands, item frames and displays.
+    max-items: 300
+    max-orbs: 100
+    max-explosives: 200
+    max-decoration: 1000
+  medium:
+    # Chunks the player's game draws.
+    view-distance: 7
+    max-items: 80
+    max-orbs: 30
+    max-explosives: 50
+    max-decoration: 150
+  max:
+    view-distance: 4
+    max-items: 25
+    max-orbs: 5
+    max-explosives: 15
+    max-decoration: 40
 
 security:
   # Plugins that every check below ignores, for example one that was contained by mistake.
@@ -231,6 +260,9 @@ qol:
 
 # Change a text here and it is used in every language.
 messages:
+  fps-set: "<green>FPS mode: <white><mode>"
+  fps-usage: "<gray>FPS mode is <white><mode></white>. Change it with <white>/fps off</white>, <white>/fps medium</white> or <white>/fps max</white>."
+  fps-disabled: "<red>FPS modes are turned off on this server"
   antibot-rejoin: "<gold><bold>Verification</bold></gold><newline><newline><white>Please join the server again!</white><newline><gray>This is only needed the first time."
   antibot-rejoin-refresh: "<gold><bold>Verification</bold></gold><newline><newline><white>Refresh your server list, then join again!</white><newline><gray>Bots are attacking the server right now."
   antibot-name: "<red>This name cannot join right now.</red><newline><gray>Many accounts with similar names are joining. Try again in 10 minutes."

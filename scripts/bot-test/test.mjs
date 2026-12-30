@@ -126,6 +126,20 @@ await alice.placeBlock(alice.blockAt(new Vec3(5, -61, 5)), new Vec3(0, 1, 0))
 await sleep(800)
 check('hotbar refills', alice.heldItem?.name === 'stone' && alice.heldItem.count === 5, `${alice.heldItem?.count} ${alice.heldItem?.name}`)
 
+// ---- fps ----
+await command('tp Alice 40.5 -60 40.5')
+fs.appendFileSync(pipe, Array.from({ length: 340 }, (_, i) => `summon item ${44 + (i % 20) * 0.4} -59 ${36 + Math.floor(i / 20) * 0.4} {Item:{id:"minecraft:wooden_sword",count:1},PickupDelay:32767}\n`).join(''))
+await sleep(5000)
+const items = () => Object.values(alice.entities).filter(entity => entity.name === 'item').length
+const normal = items()
+alice.chat('/fps max'); await sleep(2500)
+const most = items()
+alice.chat('/fps off'); await sleep(2500)
+check('fps limits what a player sees', normal === 300 && most === 25 && items() === 300, `${normal} ${most} ${items()}`)
+await command('kill @e[type=item]')
+await command('tp Alice 5.5 -60 3.5 180 0')
+await sleep(1500)
+
 // ---- rollback ----
 const spot = new Vec3(21, -61, 21)
 const before = bob.blockAt(spot).name

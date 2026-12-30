@@ -10,8 +10,10 @@ import com.tyrianplugins.tyrian.gameplay.CombatTag;
 import com.tyrianplugins.tyrian.gameplay.GameplayListener;
 import com.tyrianplugins.tyrian.grief.BlockLog;
 import com.tyrianplugins.tyrian.grief.GriefGuard;
-import com.tyrianplugins.tyrian.perf.DistantMobs;
+import com.tyrianplugins.tyrian.perf.FpsMode;
+import com.tyrianplugins.tyrian.perf.IdleMobs;
 import com.tyrianplugins.tyrian.perf.LoadGovernor;
+import com.tyrianplugins.tyrian.perf.Memory;
 import com.tyrianplugins.tyrian.perf.SensingThrottle;
 import com.tyrianplugins.tyrian.qol.QolListener;
 import com.tyrianplugins.tyrian.qol.Trees;
@@ -32,6 +34,7 @@ public final class Tyrian {
 
     private static final Logger LOGGER = LogUtils.getClassLogger();
     private static LoadGovernor governor;
+    private static FpsMode fpsMode;
     private static BlockLog blockLog;
     private static MovementCheck movementCheck;
     private static JoinGate joinGate;
@@ -67,6 +70,13 @@ public final class Tyrian {
         plugins.registerEvents(joinGate, TyrianPlugin.INSTANCE);
         plugins.registerEvents(movementCheck, TyrianPlugin.INSTANCE);
         plugins.registerEvents(new GriefGuard(blockLog), TyrianPlugin.INSTANCE);
+        if (fpsMode != null) {
+            fpsMode.showAll();
+        }
+        fpsMode = new FpsMode();
+        Bukkit.getServer().getCommandMap().register("tyrian", fpsMode);
+        plugins.registerEvents(fpsMode, TyrianPlugin.INSTANCE);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, fpsMode, 20L, 20L);
         plugins.registerEvents(new Trees(), TyrianPlugin.INSTANCE);
 
         if (governor != null) {
@@ -83,6 +93,7 @@ public final class Tyrian {
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, movementCheck, 5L, 5L);
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, () -> joinGate.tick(System.currentTimeMillis()), 20L, 20L);
 
+        Memory.logAdvice();
         Bukkit.getOnlinePlayers().forEach(CombatListener::refresh);
         LOGGER.info("Tyrian ready. 1.8 combat: {}, load governor: {}, op guard: {}",
             LegacyCombat.enabled() ? "on" : "off", TyrianConfig.bool("performance.load-governor.enabled") ? "on" : "off", OpGuard.mode());
@@ -114,7 +125,8 @@ public final class Tyrian {
         Firewall.reload();
         IpPrivacy.reload();
         PluginScanner.reload();
-        DistantMobs.reload();
+        IdleMobs.reload();
+        FpsMode.reload();
         GriefGuard.reload();
         CombatTag.reload();
         GameplayListener.reload();

@@ -63,6 +63,8 @@ public final class BlockLog {
     private final Map<Position, String> owners = new HashMap<>();
     private final List<String> unwritten = new ArrayList<>();
     private boolean rollingBack;
+    /** The same few hundred texts repeat all the time. Keeping each one once saves more than half of the memory. */
+    private final Map<String, String> texts = new HashMap<>();
 
     public static void reload() {
         enabled = TyrianConfig.bool("anti-grief.block-log.enabled");
@@ -83,7 +85,17 @@ public final class BlockLog {
         this.unwritten.add(change.line());
     }
 
-    private void remember(final Change change) {
+    private String shared(final String text) {
+        if (this.texts.size() > 50_000) {
+            this.texts.clear();
+        }
+        final String known = this.texts.putIfAbsent(text, text);
+        return known == null ? text : known;
+    }
+
+    private void remember(final Change raw) {
+        final Change change = new Change(raw.time, this.shared(raw.player), new Position(this.shared(raw.position.world), raw.position.x, raw.position.y, raw.position.z),
+            this.shared(raw.before), this.shared(raw.after), raw.placed);
         this.changes.addLast(change);
         if (change.placed) {
             this.owners.put(change.position, change.player);

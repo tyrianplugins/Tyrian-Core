@@ -200,8 +200,12 @@ jobs:
           # Real clients: joining, fighting, building, and a bot attack.
           rm -f plugins/*.jar
           (cd ../scripts/bot-test && npm ci --no-audit --no-fund)
-          BOTS=yes boot server4.log 'tyrian antibot'
+          cp spigot.yml spigot.before
+          BOTS=yes boot server4.log 'tyrian antibot' 'tyrian memory' 'tyrian optimize' 'tyrian optimize apply' 'tyrian optimize undo'
           test ! -e bots-failed
+          # server.properties was written by hand above, so its two values are not defaults.
+          grep -q '^.*16 settings changed' server4.log
+          cmp spigot.before spigot.yml
 
       - name: Unit tests
         run: bash ./gradlew :purpur-server:test --tests 'com.tyrianplugins.tyrian.TyrianTestSuite' --stacktrace

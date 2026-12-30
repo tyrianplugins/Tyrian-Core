@@ -14,3 +14,6 @@ antibot-too-fast: "<red>Túl gyorsan próbálsz csatlakozni.</red><newline><gray
 antibot-checking: "<yellow>Kapcsolat ellenőrzése, egy pillanat..."
 antibot-passed: "<green>Ellenőrzés kész, jó játékot!"
 antibot-failed: "<red>Az ellenőrzés nem sikerült.</red><newline><gray>Csatlakozz újra, és mozogj egy kicsit a belépés után."
+fps-set: "<green>FPS mód: <white><mode>"
+fps-usage: "<gray>Jelenlegi FPS mód: <white><mode></white>. Váltás: <white>/fps off</white>, <white>/fps medium</white> vagy <white>/fps max</white>."
+fps-disabled: "<red>Az FPS módok ki vannak kapcsolva ezen a szerveren"

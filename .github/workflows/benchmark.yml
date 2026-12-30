@@ -1,0 +1,36 @@
+name: Benchmark
+# Runs by hand, or when the benchmark itself changes. Shared runners are noisy: small differences mean nothing.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['scripts/benchmark/**']
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: |
+          git config --global user.email "no-reply@github.com" && git config --global user.name "Github Actions"
+          bash ./gradlew applyAllPatches createMojmapPaperclipJar --stacktrace
+          mkdir -p out
+          cp "$(ls purpur-server/build/libs/*paperclip*.jar | head -n 1)" out/tyrian.jar
+          curl -fsSL -o out/purpur.jar https://api.purpurmc.org/v2/purpur/1.21.11/latest/download
+      - name: Measure
+        run: |
+          (cd scripts/benchmark && npm ci --no-audit --no-fund)
+          node scripts/benchmark/bench.mjs out/tyrian.jar out/purpur.jar "$JAVA_HOME_21_X64" "$JAVA_HOME_25_X64"
+      - if: always()
+        run: cat benchmark.md >> "$GITHUB_STEP_SUMMARY"

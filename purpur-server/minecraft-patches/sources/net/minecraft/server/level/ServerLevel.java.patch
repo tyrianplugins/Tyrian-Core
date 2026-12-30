@@ -199,7 +199,7 @@
 @@ -1350,3 +_,3 @@
          profilerFiller.incrementCounter("tickNonPassenger");
 -        final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity); // Paper - EAR 2
-+        final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity) && com.tyrianplugins.tyrian.perf.DistantMobs.shouldTick(entity); // Paper - EAR 2 // Tyrian - idle mobs nobody is close to tick less often
++        final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity) && com.tyrianplugins.tyrian.perf.IdleMobs.shouldTick(entity); // Paper - EAR 2 // Tyrian - idle mobs tick less often
          if (isActive) { // Paper - EAR 2
 @@ -1954,7 +_,7 @@
          Explosion.BlockInteraction blockInteraction = switch (explosionInteraction) {

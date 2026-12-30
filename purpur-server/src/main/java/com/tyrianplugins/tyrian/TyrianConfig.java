@@ -55,6 +55,10 @@ public final class TyrianConfig {
         healthy = true;
 
         boolean changed = !exists;
+        if (loaded.isSet("performance.distant-mobs")) { // replaced by idle-mobs in 1.5.0
+            loaded.set("performance.distant-mobs", null);
+            changed = true;
+        }
         for (final String key : defaults.getKeys(true)) {
             if (defaults.isConfigurationSection(key)) {
                 if (!loaded.isSet(key)) {

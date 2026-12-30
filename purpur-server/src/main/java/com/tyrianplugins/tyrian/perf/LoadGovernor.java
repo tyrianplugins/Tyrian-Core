@@ -22,6 +22,8 @@ public final class LoadGovernor implements Runnable {
 
     /** What a world looked like before we touched it, and what we set, so manual changes are never overwritten. */
     private static final class Baseline {
+        int view;
+        int appliedView;
         int simulation;
         int appliedSimulation;
         final Map<SpawnCategory, Integer> caps = new EnumMap<>(SpawnCategory.class);
@@ -30,6 +32,7 @@ public final class LoadGovernor implements Runnable {
 
     private final Map<UUID, Baseline> baselines = new HashMap<>();
     private int level;
+    private boolean lowMemory;
     private int high;
     private int low;
 
@@ -46,12 +49,16 @@ public final class LoadGovernor implements Runnable {
             return;
         }
         final double mspt = Bukkit.getAverageTickTime();
-        final int next = this.nextLevel(mspt,
-            TyrianConfig.decimal("performance.load-governor.raise-above-mspt", 5, 1000),
+        final double raise = TyrianConfig.decimal("performance.load-governor.raise-above-mspt", 5, 1000);
+        final int memoryLimit = TyrianConfig.integer("performance.load-governor.raise-above-memory-percent", 0, 100);
+        final int memory = Memory.livePercent();
+        final boolean full = memoryLimit > 0 && memory >= memoryLimit;
+        this.lowMemory |= full;
+        final int next = this.nextLevel(full ? Math.max(mspt, raise + 1) : mspt, raise,
             TyrianConfig.decimal("performance.load-governor.recover-below-mspt", 1, 1000),
             TyrianConfig.integer("performance.load-governor.max-level", 1, 10));
         if (next != this.level) {
-            LOGGER.info("Load level {} -> {} ({} ms per tick)", this.level, next, String.format(Locale.ROOT, "%.1f", mspt));
+            LOGGER.info("Load level {} -> {} ({} ms per tick, {}% memory)", this.level, next, String.format(Locale.ROOT, "%.1f", mspt), memory);
             this.level = next;
             this.apply();
         }
@@ -89,6 +96,11 @@ public final class LoadGovernor implements Runnable {
                 base.appliedSimulation = Math.min(base.simulation, Math.max(minimum, base.simulation - this.level));
                 world.setSimulationDistance(base.appliedSimulation);
             }
+            if (this.lowMemory && world.getViewDistance() == base.appliedView) { // loaded chunks are what fills the memory
+                final int smallest = TyrianConfig.integer("performance.load-governor.min-view-distance", 2, 32);
+                base.appliedView = Math.min(base.view, Math.max(smallest, base.view - this.level * 2));
+                world.setViewDistance(base.appliedView);
+            }
             base.caps.forEach((category, cap) -> {
                 if (world.getSpawnLimit(category) == base.appliedCaps.get(category)) {
                     final int reduced = (int) Math.floor(cap * factor);
@@ -101,6 +113,8 @@ public final class LoadGovernor implements Runnable {
 
     private static Baseline capture(final World world) {
         final Baseline base = new Baseline();
+        base.view = world.getViewDistance();
+        base.appliedView = base.view;
         base.simulation = world.getSimulationDistance();
         base.appliedSimulation = base.simulation;
         for (final SpawnCategory category : SpawnCategory.values()) {
@@ -119,6 +133,9 @@ public final class LoadGovernor implements Runnable {
             if (world == null) {
                 return;
             }
+            if (base.view != base.appliedView && world.getViewDistance() == base.appliedView) {
+                world.setViewDistance(base.view);
+            }
             if (world.getSimulationDistance() == base.appliedSimulation) {
                 world.setSimulationDistance(base.simulation);
             }
@@ -130,6 +147,7 @@ public final class LoadGovernor implements Runnable {
         });
         this.baselines.clear();
         this.level = 0;
+        this.lowMemory = false;
         this.high = 0;
         this.low = 0;
     }

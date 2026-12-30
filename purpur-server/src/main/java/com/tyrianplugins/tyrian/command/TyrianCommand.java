@@ -13,6 +13,8 @@ import com.tyrianplugins.tyrian.combat.LegacyCombat;
 import com.tyrianplugins.tyrian.grief.BlockLog;
 import com.tyrianplugins.tyrian.perf.LagReport;
 import com.tyrianplugins.tyrian.perf.LoadGovernor;
+import com.tyrianplugins.tyrian.perf.Memory;
+import com.tyrianplugins.tyrian.perf.Optimizer;
 import com.tyrianplugins.tyrian.security.Alerts;
 import com.tyrianplugins.tyrian.security.ApprovedOperators;
 import com.tyrianplugins.tyrian.security.Containment;
@@ -49,7 +51,7 @@ public final class TyrianCommand extends Command {
     }
 
     public TyrianCommand() {
-        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | op | plugin | firewall | lag | rollback | antibot | testalert>", List.of());
+        super("tyrian", "Tyrian settings and status", "/tyrian <status | reload | kb | op | plugin | firewall | lag | rollback | antibot | memory | optimize | testalert>", List.of());
         for (final String name : List.of("tyrian.command", "tyrian.alerts", "tyrian.rollback", "tyrian.grief.bypass", "tyrian.combat.bypass")) {
             if (Bukkit.getPluginManager().getPermission(name) == null) {
                 Bukkit.getPluginManager().addPermission(new Permission(name, name.equals("tyrian.combat.bypass") ? PermissionDefault.FALSE : PermissionDefault.OP));
@@ -82,6 +84,8 @@ public final class TyrianCommand extends Command {
                 }
                 line(sender, "Antibot", Tyrian.joinGate().describe());
             }
+            case "memory" -> Memory.report().forEach(text -> sender.sendMessage(Component.text(text, NamedTextColor.GRAY)));
+            case "optimize" -> this.optimize(sender, args);
             case "lag" -> LagReport.send(sender);
             case "rollback" -> this.rollback(sender, args);
             case "op" -> this.operators(sender, args);
@@ -120,6 +124,33 @@ public final class TyrianCommand extends Command {
                 : Component.text("There is no plugin named " + args[2] + " in plugins/.tyrian-quarantine", NamedTextColor.YELLOW));
         } catch (final java.io.IOException ex) {
             sender.sendMessage(Component.text("Could not restore it: " + ex.getMessage(), NamedTextColor.RED));
+        }
+    }
+
+    private void optimize(final CommandSender sender, final String[] args) {
+        try {
+            if (args.length == 2 && args[1].equalsIgnoreCase("undo")) {
+                sender.sendMessage(Optimizer.undo() == null ? Component.text("There is no backup", NamedTextColor.YELLOW)
+                    : Component.text("The old settings are back. Restart the server to use them.", NamedTextColor.GREEN));
+                return;
+            }
+            final List<Optimizer.Change> changes = Optimizer.pending();
+            if (changes.isEmpty()) {
+                sender.sendMessage(Component.text("Nothing to do: every setting is already changed", NamedTextColor.GREEN));
+                return;
+            }
+            for (final Optimizer.Change change : changes) {
+                final String name = change.key().substring(change.key().startsWith("world-settings.default.") ? "world-settings.default.".length() : 0);
+                sender.sendMessage(Component.text(name + ": " + change.from() + " -> " + change.to(), NamedTextColor.WHITE).append(Component.text("  " + change.effect(), NamedTextColor.GRAY)));
+            }
+            if (args.length == 2 && args[1].equalsIgnoreCase("apply")) {
+                final java.nio.file.Path backup = Optimizer.apply(changes);
+                sender.sendMessage(Component.text(changes.size() + " settings changed, old files are in " + backup + ". Restart the server to use them. Undo: /tyrian optimize undo", NamedTextColor.GREEN));
+            } else {
+                sender.sendMessage(Component.text(changes.size() + " settings can be faster. Your own changes are never touched. Apply: /tyrian optimize apply", NamedTextColor.YELLOW));
+            }
+        } catch (final java.io.IOException ex) {
+            sender.sendMessage(Component.text("That did not work: " + ex.getMessage(), NamedTextColor.RED));
         }
     }
 
@@ -264,9 +295,9 @@ public final class TyrianCommand extends Command {
             return List.of();
         }
         final Stream<String> options = switch (args.length) {
-            case 1 -> Stream.of("status", "reload", "kb", "op", "plugin", "firewall", "lag", "rollback", "antibot", "testalert");
+            case 1 -> Stream.of("status", "reload", "kb", "op", "plugin", "firewall", "lag", "rollback", "antibot", "memory", "optimize", "testalert");
             case 2 -> args[0].equalsIgnoreCase("kb") ? Stream.concat(KNOCKBACK.keySet().stream(), Stream.of("reset"))
-                : args[0].equalsIgnoreCase("antibot") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
+                : args[0].equalsIgnoreCase("optimize") ? Stream.of("apply", "undo") : args[0].equalsIgnoreCase("antibot") ? Stream.of("on", "off") : args[0].equalsIgnoreCase("op") ? Stream.of("list", "approve", "revoke") : Stream.empty();
             default -> Stream.empty();
         };
         final String typed = args[args.length - 1].toLowerCase(Locale.ROOT);

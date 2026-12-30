@@ -1,0 +1,7 @@
+{
+  "name": "tyrian-benchmark",
+  "private": true,
+  "type": "module",
+  "description": "Compares speed and memory with Purpur",
+  "dependencies": { "mineflayer": "4.39.1", "minecraft-protocol": "*", "vec3": "*" }
+}
