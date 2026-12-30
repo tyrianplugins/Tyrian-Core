@@ -1,0 +1,10 @@
+--- a/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
++++ b/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
+@@ -107,6 +_,7 @@
+         LOGGER.info("Initializing plugins...");
+         // We have to load the bukkit configuration inorder to get the update folder location.
+         io.papermc.paper.plugin.PluginInitializerManager pluginSystem = io.papermc.paper.plugin.PluginInitializerManager.init(optionSet);
++        com.tyrianplugins.tyrian.security.PluginScanner.beforePluginLoad(pluginSystem.pluginDirectoryPath(), pluginSystem.pluginUpdatePath()); // Tyrian - scan plugin jars before anything opens them
+         if (pluginSystem.pluginRemapper != null) pluginSystem.pluginRemapper.loadingPlugins();
+ 
+         // Register the default plugin directory

@@ -1,0 +1,98 @@
+name: Build
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Configure Git
+        run: git config --global user.email "no-reply@github.com" && git config --global user.name "Github Actions"
+      - name: Apply patches
+        run: bash ./gradlew applyAllPatches --stacktrace
+      - name: Build server jar
+        run: |
+          bash ./gradlew createMojmapPaperclipJar --stacktrace
+          mkdir -p out
+          cp "$(ls purpur-server/build/libs/*paperclip*.jar | head -n 1)" "out/tyrian-1.21.11-${BUILD_NUMBER}.jar"
+          ls -l out
+
+      # Starts the real server once. A jar that cannot boot, or that starts without Tyrian, fails here.
+      # Note: this accepts the Minecraft EULA (https://aka.ms/MinecraftEULA) for the test run.
+      - name: Boot test
+        run: |
+          mkdir -p boot/plugins && cd boot
+          printf 'online-mode=false\nlevel-type=minecraft\\:flat\nview-distance=3\nsimulation-distance=3\nserver-ip=127.0.0.1\n' > server.properties
+          mkfifo console
+          timeout 420 java -Xmx2G -Dcom.mojang.eula.agree=true -jar ../out/*.jar --nogui < console > server.log 2>&1 &
+          SERVER=$!
+          exec 3> console
+          for i in $(seq 1 180); do
+            grep -q 'Done (' server.log && break
+            kill -0 $SERVER 2>/dev/null || break
+            sleep 2
+          done
+          printf 'version\ntyrian status\ntyrian kb horizontal 0.45\ntyrian reload\n' >&3
+          sleep 8
+          echo stop >&3
+          exec 3>&-
+          wait $SERVER || true
+          cat server.log
+          grep -q 'Done (' server.log
+          grep -q 'Tyrian ready' server.log
+          grep -q 'tyrian.yml reloaded' server.log
+          grep -q 'horizontal: 0.45' tyrian.yml
+          ! grep -E 'at com\.tyrianplugins\.tyrian|Exception.*tyrian' server.log
+
+      - name: Unit tests
+        run: bash ./gradlew :purpur-server:test --tests 'com.tyrianplugins.tyrian.TyrianTestSuite' --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: tyrian-1.21.11-${{ github.run_number }}
+          path: |
+            out/*.jar
+            boot/server.log
+            boot/tyrian.yml
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tyrian-1.21.11-${{ github.run_number }}
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          cd out
+          JAR="tyrian-1.21.11-$BUILD.jar"
+          sha256sum "$JAR" > "$JAR.sha256"
+          cat > notes.md <<EOF
+          Tyrian Core for Minecraft 1.21.11, build $BUILD. Needs Java 21.
+
+          Built from commit $GITHUB_SHA. The server started successfully in an automated test. Make a backup before you switch an existing server.
+          EOF
+          gh release create "1.21.11-$BUILD" "$JAR" "$JAR.sha256" --target "$GITHUB_SHA" --title "Tyrian 1.21.11 build $BUILD" --notes-file notes.md --latest

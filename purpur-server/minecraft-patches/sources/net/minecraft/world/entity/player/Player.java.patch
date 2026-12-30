@@ -1,0 +1,146 @@
+--- a/net/minecraft/world/entity/player/Player.java
++++ b/net/minecraft/world/entity/player/Player.java
+@@ -179,11 +_,20 @@
+     private int currentImpulseContextResetGraceTime = 0;
+     public boolean affectsSpawning = true; // Paper - Affects Spawning API
+     public net.kyori.adventure.util.TriState flyingFallDamage = net.kyori.adventure.util.TriState.NOT_SET; // Paper - flying fall damage
++    public int burpDelay = 0; // Purpur - Burp delay
++    public boolean canPortalInstant = false; // Purpur - Add portal permission bypass
+ 
+     // CraftBukkit start
+     public boolean fauxSleeping;
+     public int oldLevel = -1;
+ 
++    // Purpur start - AFK API
++    public abstract void setAfk(boolean afk);
++
++    public boolean isAfk() {
++        return false;
++    }
++    // Purpur end - AFK API
+     @Override
+     public org.bukkit.craftbukkit.entity.CraftHumanEntity getBukkitEntity() {
+         return (org.bukkit.craftbukkit.entity.CraftHumanEntity) super.getBukkitEntity();
+@@ -245,6 +_,12 @@
+ 
+     @Override
+     public void tick() {
++        // Purpur start - Burp delay
++        if (this.burpDelay > 0 && --this.burpDelay == 0) {
++            this.level().playSound(null, getX(), getY(), getZ(), SoundEvents.PLAYER_BURP, SoundSource.PLAYERS, 1.0F, this.level().random.nextFloat() * 0.1F + 0.9F);
++        }
++        // Purpur end - Burp delay
++
+         this.noPhysics = this.isSpectator();
+         if (this.isSpectator() || this.isPassenger()) {
+             this.setOnGround(false);
+@@ -302,6 +_,17 @@
+             this.turtleHelmetTick();
+         }
+ 
++        // Purpur start - Full netherite armor grants fire resistance
++        if (this.level().purpurConfig.playerNetheriteFireResistanceDuration > 0 && this.level().getGameTime() % 20 == 0) {
++            if (this.getItemBySlot(EquipmentSlot.HEAD).is(Items.NETHERITE_HELMET)
++                && this.getItemBySlot(EquipmentSlot.CHEST).is(Items.NETHERITE_CHESTPLATE)
++                && this.getItemBySlot(EquipmentSlot.LEGS).is(Items.NETHERITE_LEGGINGS)
++                && this.getItemBySlot(EquipmentSlot.FEET).is(Items.NETHERITE_BOOTS)) {
++                this.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, this.level().purpurConfig.playerNetheriteFireResistanceDuration, this.level().purpurConfig.playerNetheriteFireResistanceAmplifier, this.level().purpurConfig.playerNetheriteFireResistanceAmbient, this.level().purpurConfig.playerNetheriteFireResistanceShowParticles, this.level().purpurConfig.playerNetheriteFireResistanceShowIcon), org.bukkit.event.entity.EntityPotionEffectEvent.Cause.NETHERITE_ARMOR);
++            }
++        }
++        // Purpur end - Full netherite armor grants fire resistance
++
+         this.cooldowns.tick();
+         this.updatePlayerPose();
+         if (this.currentImpulseContextResetGraceTime > 0) {
+@@ -510,7 +_,7 @@
+             List<Entity> list = Lists.newArrayList();
+ 
+             for (Entity entity : entities) {
+-                if (entity.getType() == EntityType.EXPERIENCE_ORB) {
++                if (entity.getType() == EntityType.EXPERIENCE_ORB && entity.level().purpurConfig.playerExpPickupDelay >= 0) { // Purpur - Configurable player pickup exp delay
+                     list.add(entity);
+                 } else if (!entity.isRemoved()) {
+                     this.touch(entity);
+@@ -1034,5 +_,12 @@
+             float attackStrengthScale = this.getAttackStrengthScale(0.5F);
+             float f1 = attackStrengthScale * (this.getEnchantedDamage(target, f, damageSource) - f);
+             f *= this.baseDamageScaleFactor();
++            // Tyrian start - 1.8 weapon and enchantment damage
++            final boolean legacyCombat = com.tyrianplugins.tyrian.combat.LegacyCombat.active(this.getBukkitEntity());
++            if (legacyCombat) {
++                f = com.tyrianplugins.tyrian.combat.LegacyCombat.baseDamage(this.getBukkitEntity(), f);
++                f1 = com.tyrianplugins.tyrian.combat.LegacyCombat.enchantDamage(this.getBukkitEntity(), f1);
++            }
++            // Tyrian end - 1.8 weapon and enchantment damage
+             this.onAttack();
+             final float dmgFinal = f1; // Paper - damage events
+@@ -1052,7 +_,14 @@
+                     flag2 = flag2 && !this.level().paperConfig().entities.behavior.disablePlayerCrits; // Paper - Toggleable player crits
++                    // Tyrian start - 1.8 criticals
++                    if (legacyCombat && !flag2 && flag && com.tyrianplugins.tyrian.combat.LegacyCombat.sprintCriticals() && !this.level().paperConfig().entities.behavior.disablePlayerCrits) {
++                        flag2 = this.fallDistance > 0.0 && !this.onGround() && !this.onClimbable() && !this.isInWater()
++                            && !this.hasEffect(MobEffects.BLINDNESS) && !this.isPassenger() && target instanceof LivingEntity;
++                    }
++                    // Tyrian end - 1.8 criticals
+                     if (flag2) {
+                         damageSource = damageSource.critical(); // Paper - critical damage API
+-                        f *= 1.5F;
++                        f *= (float) this.level().purpurConfig.playerCriticalDamageMultiplier; // Purpur - Add config change multiplier critical damage value
+                     }
+ 
+                     float f2 = f + f1;
++                    if (legacyCombat && com.tyrianplugins.tyrian.combat.LegacyCombat.noSweep()) flag = false; // Tyrian - sweeping needs a "strong" hit; sprint and critical were decided above
+@@ -1087,5 +_,6 @@
+ 
+     private void playServerSideSound(SoundEvent sound) {
++        if (com.tyrianplugins.tyrian.combat.LegacyCombat.muteAttackSounds(this.getBukkitEntity())) return; // Tyrian - no 1.9 attack sounds in 1.8 combat
+         sendSoundEffect(this, this.getX(), this.getY(), this.getZ(), sound, this.getSoundSource(), 1.0F, 1.0F); // Paper - send while respecting visibility
+     }
+ 
+@@ -1196,5 +_,7 @@
+         if (strength > 0.0F) {
+             if (target instanceof LivingEntity livingEntity) {
++                com.tyrianplugins.tyrian.combat.LegacyKnockback.extra = true; // Tyrian - 1.8 knockback
+                 livingEntity.knockback(strength, Mth.sin(this.getYRot() * (float) (Math.PI / 180.0)), -Mth.cos(this.getYRot() * (float) (Math.PI / 180.0)), this, io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.ENTITY_ATTACK); // Paper - knockback events
++                com.tyrianplugins.tyrian.combat.LegacyKnockback.extra = false; // Tyrian - 1.8 knockback
+             } else {
+                 target.push(
+@@ -1764,7 +_,23 @@
+ 
+     @Override
+     protected int getBaseExperienceReward(ServerLevel level) {
+-        return !level.getGameRules().get(GameRules.KEEP_INVENTORY) && !this.isSpectator() ? Math.min(this.experienceLevel * 7, 100) : 0;
++        // Purpur start - Add player death exp control options
++        if (!level.getGameRules().get(GameRules.KEEP_INVENTORY) && !this.isSpectator()) {
++            int toDrop;
++            try {
++                toDrop = Math.round(((Number) scriptEngine.eval("let expLevel = " + experienceLevel + "; " +
++                    "let expTotal = " + totalExperience + "; " +
++                    "let exp = " + experienceProgress + "; " +
++                    level().purpurConfig.playerDeathExpDropEquation)).floatValue());
++            } catch (javax.script.ScriptException e) {
++                e.printStackTrace();
++                toDrop = experienceLevel * 7;
++            }
++            return Math.min(toDrop, level().purpurConfig.playerDeathExpDropMax);
++        } else {
++            return 0;
++        }
++        // Purpur end - Add player death exp control options
+     }
+ 
+     @Override
+@@ -1807,6 +_,13 @@
+     public boolean addItem(ItemStack stack) {
+         return this.inventory.add(stack);
+     }
++
++    // Purpur start - Player ridable in water option
++    @Override
++    public boolean dismountsUnderwater() {
++        return !level().purpurConfig.playerRidableInWater;
++    }
++    // Purpur end - Player ridable in water option
+ 
+     public abstract @Nullable GameType gameMode();
+ 

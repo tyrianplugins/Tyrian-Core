@@ -1,0 +1,80 @@
+package com.tyrianplugins.tyrian;
+
+import com.mojang.logging.LogUtils;
+import com.tyrianplugins.tyrian.combat.CombatListener;
+import com.tyrianplugins.tyrian.combat.LegacyCombat;
+import com.tyrianplugins.tyrian.command.TyrianCommand;
+import com.tyrianplugins.tyrian.gameplay.CombatTag;
+import com.tyrianplugins.tyrian.gameplay.GameplayListener;
+import com.tyrianplugins.tyrian.perf.LoadGovernor;
+import com.tyrianplugins.tyrian.perf.SensingThrottle;
+import com.tyrianplugins.tyrian.security.Alerts;
+import com.tyrianplugins.tyrian.security.OpGuard;
+import org.bukkit.Bukkit;
+import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.PluginManager;
+import org.slf4j.Logger;
+
+/** Entry point. {@link #start()} runs after Purpur registered its commands, on startup and on /reload. */
+public final class Tyrian {
+
+    private static final Logger LOGGER = LogUtils.getClassLogger();
+    private static LoadGovernor governor;
+
+    private Tyrian() {
+    }
+
+    public static void start() {
+        TyrianConfig.load();
+        applyConfig();
+
+        Bukkit.getServer().getCommandMap().register("tyrian", "tyrian", new TyrianCommand());
+
+        // /reload runs this again, so drop whatever an earlier run registered.
+        HandlerList.unregisterAll(TyrianPlugin.INSTANCE);
+        Bukkit.getScheduler().cancelTasks(TyrianPlugin.INSTANCE);
+
+        final CombatTag combatTag = new CombatTag();
+        final PluginManager plugins = Bukkit.getPluginManager();
+        plugins.registerEvents(new CombatListener(), TyrianPlugin.INSTANCE);
+        plugins.registerEvents(new GameplayListener(), TyrianPlugin.INSTANCE);
+        plugins.registerEvents(combatTag, TyrianPlugin.INSTANCE);
+
+        if (governor != null) {
+            governor.restoreAll();
+        }
+        governor = new LoadGovernor();
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, governor, 600L, 100L);
+        Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, combatTag, 20L, 20L);
+
+        Bukkit.getOnlinePlayers().forEach(CombatListener::refresh);
+        LOGGER.info("Tyrian ready. 1.8 combat: {}, load governor: {}, op guard: {}",
+            LegacyCombat.enabled() ? "on" : "off", TyrianConfig.bool("performance.load-governor.enabled") ? "on" : "off", OpGuard.mode());
+    }
+
+    /** Re-reads tyrian.yml. Returns false if the file has a syntax error. */
+    public static boolean reload() {
+        if (!TyrianConfig.load()) {
+            return false;
+        }
+        applyConfig();
+        if (governor != null) {
+            governor.reload();
+        }
+        Bukkit.getOnlinePlayers().forEach(CombatListener::refresh);
+        return true;
+    }
+
+    public static void applyConfig() {
+        LegacyCombat.reload();
+        SensingThrottle.interval = TyrianConfig.integer("performance.idle-mob-sight-interval", 1, 20);
+        OpGuard.reload();
+        Alerts.reload();
+        CombatTag.reload();
+        GameplayListener.reload();
+    }
+
+    public static LoadGovernor governor() {
+        return governor;
+    }
+}

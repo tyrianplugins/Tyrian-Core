@@ -1,0 +1,127 @@
+# Tyrian configuration. Apply changes with /tyrian reload (no restart needed unless noted).
+# Everything Purpur, Paper and Spigot offer still lives in their own files.
+
+combat:
+  # Worlds where the 1.8 combat below is active. Use ["*"] for all worlds.
+  legacy-worlds: ["*"]
+  # Worlds that always keep modern combat, even when "*" is used above.
+  modern-worlds: []
+
+  legacy:
+    # Master switch for 1.8-style combat. false = vanilla 1.21 combat everywhere.
+    enabled: true
+    # false = no attack cooldown (1.8). true = keep the modern cooldown.
+    attack-cooldown: false
+    # false = no sweeping edge hits (1.8).
+    sweep-attacks: false
+    # false = mute the attack sounds that were added in 1.9.
+    attack-sounds: false
+    # true = critical hits also work while sprinting (1.8).
+    sprint-criticals: true
+    # Ticks of hit immunity. 20 = 1.8 default (a full hit every 10 ticks).
+    # Lower values such as 2 give "combo" style PvP.
+    max-no-damage-ticks: 20
+    # true = 1.8 damage numbers for swords, axes, pickaxes and shovels.
+    weapon-damage: true
+    # true = Sharpness adds 1.25 damage per level instead of 0.5 per level + 0.5.
+    sharpness: true
+    # true = Strength adds 130% per level instead of +3 damage per level.
+    strength-potions: false
+    # true = each armor point blocks a flat 4%, armor toughness is ignored.
+    armor: true
+    # true = 1 health every 4 seconds instead of fast saturation healing.
+    regeneration: true
+    # false = no ender pearl cooldown (1.8).
+    ender-pearl-cooldown: false
+    # true = fishing rods, snowballs and eggs knock players back.
+    projectile-knockback: true
+
+    sword-blocking:
+      # Right-click with a sword to block, with the real blocking animation.
+      # A small marker component is put on swords; it is removed again in modern worlds.
+      enabled: true
+      # Share of damage blocked. 1.8 formula: blocked = (damage - 1) * reduction
+      reduction: 0.5
+
+    knockback:
+      # true = use the values below against players. false = vanilla 1.21 knockback.
+      enabled: true
+      # How much of the victim's own movement is kept on hit.
+      friction: 0.5
+      horizontal: 0.4
+      vertical: 0.4
+      # Upward speed is capped at this value.
+      vertical-limit: 0.4
+      # Added per Knockback level and for sprint hits.
+      extra-horizontal: 0.5
+      extra-vertical: 0.1
+
+performance:
+  # Mobs without a target reuse their line-of-sight results for this many ticks.
+  # 1 = vanilla. Mobs that are fighting always check every tick.
+  idle-mob-sight-interval: 3
+
+  # Lowers simulation distance and mob caps in steps while the server is overloaded,
+  # and restores them when it recovers.
+  load-governor:
+    enabled: true
+    # Average milliseconds per tick. 50 = the limit for 20 TPS.
+    raise-above-mspt: 42.0
+    recover-below-mspt: 30.0
+    max-level: 3
+    # Never go below this simulation distance.
+    min-simulation-distance: 4
+    # Mob caps shrink by this share per level.
+    mob-cap-reduction: 0.2
+    # Worlds the governor never touches.
+    ignored-worlds: []
+
+security:
+  plugin-scanner:
+    # Scans plugin jars BEFORE they load. Changes here need a restart.
+    enabled: true
+    # Score from which a jar is reported. See the README for how scoring works.
+    report-score: 5
+    # Moves jars with a known malware signature to plugins/.tyrian-quarantine
+    quarantine-known-malware: true
+    # Warn when a jar's content changed but its version did not (typical for infected jars).
+    detect-tampering: true
+
+  op-guard:
+    # What to do when a PLUGIN gives someone operator: "off", "alert" or "block".
+    # Operators and the console can always use /op.
+    mode: "alert"
+    # Plugins that may do it silently.
+    trusted-plugins: []
+    # Commands that also count when a plugin runs them as console.
+    guarded-commands: ["op", "deop"]
+
+  alerts:
+    # Discord webhook for security alerts. Leave empty to disable.
+    discord-webhook: ""
+
+gameplay:
+  combat-tag:
+    # Tags players who hit each other.
+    enabled: false
+    seconds: 15
+    # true = logging out while tagged kills the player.
+    kill-on-logout: true
+    # Commands that cannot be used while tagged.
+    blocked-commands: ["spawn", "home", "tpa", "tpaccept", "warp", "back", "rtp"]
+
+  soup-healing:
+    # Right-click mushroom stew to heal instantly (soup PvP).
+    enabled: false
+    # 7.0 = 3.5 hearts
+    health: 7.0
+
+  # Right-click fully grown crops to harvest and replant them.
+  right-click-harvest: false
+  # Chance (0.0 - 1.0) that a player killed by a player drops their head.
+  player-head-drop-chance: 0.0
+
+messages:
+  combat-tagged: "<red>In combat: <seconds>s"
+  combat-over: "<green>You are no longer in combat"
+  combat-command-blocked: "<red>You cannot use that command in combat"
