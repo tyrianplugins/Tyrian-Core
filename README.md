@@ -19,7 +19,7 @@ You need Java 21. Put the jar from the latest release into your server folder an
 java -Xms4G -Xmx4G -jar tyrian-1.21.11-BUILD.jar --nogui
 ```
 
-Better: use [start.sh](scripts/start.sh) or [start.bat](scripts/start.bat), which set suitable Java options.
+Better: use [start.sh](scripts/start.sh) or [start.bat](scripts/start.bat). They need less than half of the memory, and `start.sh` also starts faster from the second time on.
 
 Coming from Paper or Purpur, make a backup and replace the jar. Worlds, plugins and configs are kept.
 
@@ -57,6 +57,8 @@ To build locally: JDK 21, then `./gradlew applyAllPatches`, then `./gradlew crea
 | | Op guard: reports (or blocks) plugins that give operator, whichever way they do it | alert |
 | | Operator approval: only approved players can be operator, every approval sends an alert | on |
 | | Discord webhook alerts | not set |
+| BuDly | Anticheat for auto clickers, movement, reach, aim and timer | alert |
+| Backups | All worlds every 6 hours, restore with one command | on |
 | Antibot | New players join twice and must move like a real client; similar names and join floods are refused | on |
 | Languages | English and Hungarian texts, chosen by the player's game | auto |
 | Anti-grief | Block log with rollback, alerts for mass destruction | on |
@@ -76,6 +78,10 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian firewall [plugin]` | Which plugin contacted which host |
 | `tyrian firewall <allow \| block> <plugin> <host>` | A rule for one plugin, `*` for all hosts, **console only** |
 | `tyrian firewall lock` | Allows only what plugins have contacted so far, **console only** |
+| `/budly [player]` | Suspicious players, or everything about one player |
+| `/budly <alert \| stop \| kick \| off>` | What BuDly does with cheaters |
+| `/tyrian backup <now \| list>` | Makes or lists backups |
+| `tyrian backup restore <name \| latest>` | Stops the server and puts the backup back on the next start, **console only** |
 | `/tyrian plugin list` | All plugins, the most suspicious first |
 | `/tyrian plugin info <plugin>` | Everything known about a plugin |
 | `/tyrian antibot [on \| off]` | State of the antibot, or switch attack mode by hand |
@@ -94,7 +100,7 @@ Combat can be limited to some worlds with `combat.legacy-worlds` and `combat.mod
 | `/tyrian kb <name> <value>` | Changes and saves one value |
 | `/tyrian kb reset` | Back to 1.8 values |
 
-`tyrian.command`, `tyrian.alerts`, `tyrian.rollback` and `tyrian.grief.bypass` (operators), `tyrian.combat.bypass` and `tyrian.dupe.bypass` (nobody). Commands of players with `tyrian.staff` (operators) are logged.
+`tyrian.command`, `tyrian.alerts`, `tyrian.rollback` and `tyrian.grief.bypass` (operators), `tyrian.budly` (operators), `tyrian.combat.bypass`, `tyrian.dupe.bypass` and `tyrian.budly.bypass` (nobody). Commands of players with `tyrian.staff` (operators) are logged.
 
 ## Performance
 
@@ -147,10 +153,10 @@ It is then cut off from the network and the console at once. In the next tick it
 |---|---|---|
 | 1 | Played before, whitelisted or operator | Joins directly, only the limit per IP address applies |
 | 2 | New player, first join | Sent back with "Please join the server again!" |
-| 3 | New player, second join | Gets in, a tiny push checks the movement within about two seconds |
+| 3 | New player, second join | Gets in, a tiny push of random strength checks the movement within about two seconds |
 | 4 | Passed | Never checked again |
 
-During an attack, step 3 also needs a refresh of the server list, and only a few new players get in every 10 seconds.
+During an attack, step 3 also needs a refresh of the server list and a second push, only a few new players get in every 10 seconds, and at most three a minute from one network. Addresses that keep failing are cut off for 10 minutes.
 
 **Limits:** bots that simulate Minecraft's movement and come back slowly can pass. Behind Velocity or BungeeCord the proxy needs its own antibot, because bots reach it first. Nothing in a Minecraft server stops a DDoS that fills the network connection.
 
@@ -165,6 +171,28 @@ It compares what players own every five seconds. Blocks count as nine items, and
 ## Malware list
 
 The shared list is downloaded from this repository at every start, and nothing is sent. Whoever controls this repository can therefore stop a plugin on your server. If you do not want that, set `security.malware-list.download: false` and only use your own file. A match goes to `plugins/.tyrian-quarantine` and can be put back.
+
+## BuDly
+
+| Check | Finds |
+|---|---|
+| auto-clicker | More than 25 clicks per second, or a beat that is as even as a machine |
+| fly, high-jump, no-fall | Staying in the air, jumping too high, claiming to stand on the ground while falling |
+| speed, timer | Moving faster than possible, a game that runs too fast |
+| reach, aim | Hits from too far away, or at players outside of the view |
+| multi-hit, no-swing | Several targets at the same moment, hits without moving the arm |
+
+BuDly counts in ticks of the player's own game, so a bad connection does not look like cheating. It stays silent near water, ice, slime, ladders, boats and after knockback. Bedrock players of Floodgate are skipped. Everything is in `logs/tyrian-budly.log`.
+
+**Limits:** tested with bots, not yet with many real players, so keep it on `alert` first and watch people before you punish. Auto clickers that vary their speed like a person, and small changes to reach, speed or knockback, are not found. If you need more, use [GrimAC](https://modrinth.com/plugin/grimac) and turn BuDly off with `/budly off`.
+
+## Backups
+
+They are plain folders in `tyrian-backups`, one per backup, and each looks complete. Do not edit files in there: backups share files that did not change. While a backup is saved the game pauses as long as for `/save-all`, the log says how long.
+
+- Only worlds and player data are included, no plugin folders.
+- They are on the same disk as the server. Copy them to another place now and then, a broken disk takes both.
+- If your host does not start the server again by itself after a restore, start it by hand.
 
 ## Anti-grief
 

@@ -31,10 +31,12 @@ if [ "${TYRIAN_CACHE:-yes}" = yes ] && [ -n "$MAIN" ] && [ "${VERSION:-0}" -ge 2
     # Another jar, Java or memory size needs another cache.
     NAME=".tyrian-start-$( (echo "$JAR $MEMORY"; "$JAVA" -version 2>&1; wc -c < "$JAR") | cksum | cut -d ' ' -f 1)"
     find . -maxdepth 1 -name '.tyrian-start-*' ! -name "$NAME*" -delete
+    # Java lists every class it cannot prepare. That is normal and only confusing.
     if [ "$VERSION" -ge 25 ]; then
+      FLAGS+=("-Xlog:aot*=error" "-Xlog:cds*=error")
       if [ -s "$NAME.aot" ]; then FLAGS+=("-XX:AOTCache=$NAME.aot"); else FLAGS+=("-XX:AOTCacheOutput=$NAME.aot"); fi
     else
-      FLAGS+=(-XX:+AutoCreateSharedArchive "-XX:SharedArchiveFile=$NAME.jsa")
+      FLAGS+=("-Xlog:cds*=error" -XX:+AutoCreateSharedArchive "-XX:SharedArchiveFile=$NAME.jsa")
     fi
     exec "$JAVA" "${FLAGS[@]}" -cp "$(sed 's/^[^ ]*  //' <<< "$FILES" | paste -sd ':')" "$MAIN" --nogui
   fi

@@ -256,7 +256,7 @@ jobs:
           grep -q 'Test passed' server7.log
           ls -d tyrian-backups/replaced-*/world
           ls -l .tyrian-start-*
-          ! grep -E '\[cds|shared archive' server7.log
+          ! grep -E "\[cds|shared archive" server7.log
           grep -h 'Done (' server*.log
 
       - name: Unit tests

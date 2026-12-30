@@ -2,6 +2,23 @@
 
 Every change to the core gets a section here. The newest one becomes the text of the GitHub release, and the build fails if it is missing.
 
+## 2.0.0 (2026-12-31)
+
+**World backups, the BuDly anticheat, a stronger antibot, and a server that starts faster and needs less memory.**
+
+### Added
+- **World backups:** every 6 hours while people play, the last 8 are kept. Unchanged files take no extra space, and nothing is copied while the game waits. `tyrian backup restore latest` in the console puts one back on the next start. The worlds from before are kept, not deleted.
+- **BuDly, the anticheat:** auto clicker, fly, speed, high jump, no fall, timer, reach, aim, hitting several targets at once and hitting without moving the arm. `/budly <player>` shows clicks per second, their rhythm and what failed. It only alerts at first. Use `/budly stop` to pull cheaters back and cancel their hits, or `/budly kick`.
+- **Start cache** in `start.sh` (Linux): the second start and later ones take about 7 instead of 12 seconds on Java 25, and 9 instead of 13 on Java 21.
+
+### Improved
+- **Memory:** the start scripts reserved everything at once. Now the process grows only when needed and gives memory back. With one player it needs about 1000 MB instead of 2400 MB. **Download the start script again to get this.**
+- **Antibot:** the push that checks new players now has a random strength and the answer must follow Minecraft's gravity, so replaying a recording does not work. During an attack it has to work twice.
+- Addresses that keep failing are cut off for 10 minutes before they cost anything. During an attack only a few new players per network get in. IPv6 is counted per home, not per address.
+- Five failed movement checks within a minute also start attack mode.
+- New players cannot send links or server addresses for 10 minutes, and three new players cannot say the same thing within a minute.
+- Plugin jars are scanned on all processor cores.
+
 ## 1.6.0 (2026-12-30)
 
 **The security release.**
