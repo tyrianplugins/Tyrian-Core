@@ -12,7 +12,7 @@ Every change to the core gets a section here. The newest one becomes the text of
 - **Start cache** in `start.sh` (Linux): the second start and later ones take about 7 instead of 12 seconds on Java 25, and 9 instead of 13 on Java 21.
 
 ### Improved
-- **Memory:** the start scripts reserved everything at once. Now the process grows only when needed and gives memory back. With one player it needs about 1000 MB instead of 2400 MB. **Download the start script again to get this.**
+- **Memory:** the start scripts reserved everything at once. Now the process grows only when needed and gives memory back. With 4 players, 1200 mobs and a limit of 4 GB it needed 2.0 GB instead of 4.3 GB, at the same speed. `./start.sh 4 lean` needs 1.4 GB, but ticks take about 1 ms longer. **Download the start script again to get this.**
 - **Antibot:** the push that checks new players now has a random strength and the answer must follow Minecraft's gravity, so replaying a recording does not work. During an attack it has to work twice.
 - Addresses that keep failing are cut off for 10 minutes before they cost anything. During an attack only a few new players per network get in. IPv6 is counted per home, not per address.
 - Five failed movement checks within a minute also start attack mode.

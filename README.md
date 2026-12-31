@@ -19,7 +19,7 @@ You need Java 21. Put the jar from the latest release into your server folder an
 java -Xms4G -Xmx4G -jar tyrian-1.21.11-BUILD.jar --nogui
 ```
 
-Better: use [start.sh](scripts/start.sh) or [start.bat](scripts/start.bat). They need less than half of the memory, and `start.sh` also starts faster from the second time on.
+Better: use [start.sh](scripts/start.sh) or [start.bat](scripts/start.bat). They need about half of the memory (2.0 instead of 4.3 GB in the test below), and `start.sh` also starts faster from the second time on.
 
 Coming from Paper or Purpur, make a backup and replace the jar. Worlds, plugins and configs are kept.
 
@@ -127,7 +127,7 @@ Measured with [this benchmark](scripts/benchmark/bench.mjs): four players, 1200 
 So fewer mobs help more than any other setting. `/tyrian lag` shows where they are.
 
 - **More speed:** set `performance.idle-mobs.only-under-load: false`. Idle mobs further than 16 blocks away then always move more slowly, which players can see.
-- **Less memory:** fewer chunks help most, so lower `view-distance`. Java 25 with the start script saves a little more.
+- **Less memory:** `./start.sh 4 lean` needs 1.4 GB in the same test, but ticks take about 1 ms longer. Apart from that, fewer chunks help most, so lower `view-distance`. Java 25 with the start script saves a little more.
 - **More FPS for players:** the server decides how much their game has to draw. `/fps max` limits it to 4 chunks and the nearest 25 items.
 
 ## Containment

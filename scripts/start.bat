@@ -11,5 +11,5 @@ if "%JAR%"=="" (
   pause
   exit /b 1
 )
-java -Xms512M -Xmx%MEMORY%G -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=60000 -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:+UseStringDeduplication -XX:ReservedCodeCacheSize=160M -jar "%JAR%" --nogui
+java -Xms512M -Xmx%MEMORY%G -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:MinHeapFreeRatio=40 -XX:MaxHeapFreeRatio=60 -XX:G1NewSizePercent=15 -XX:G1PeriodicGCInterval=60000 -XX:+UseStringDeduplication -XX:ReservedCodeCacheSize=160M -jar "%JAR%" --nogui
 pause

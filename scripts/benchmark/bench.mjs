@@ -11,7 +11,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const PLAYERS = [[0, 0], [320, 0], [0, 320], [320, 320]]
 const MOBS_PER_PLAYER = 300
 
-const SCRIPT = '-Xms512M -Xmx4G -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=60000 -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:+UseStringDeduplication -XX:ReservedCodeCacheSize=160M'.split(' ')
+const SCRIPT = '-Xms512M -Xmx4G -XX:+UnlockExperimentalVMOptions -XX:MinHeapFreeRatio=40 -XX:MaxHeapFreeRatio=60 -XX:G1NewSizePercent=15 -XX:G1PeriodicGCInterval=60000 -XX:+UseG1GC -XX:+UseStringDeduplication -XX:ReservedCodeCacheSize=160M'.split(' ')
 
 const quiet = (extra = '') => `antibot:\n  enabled: false\n${extra}`
 const VARIANTS = [
