@@ -1,0 +1,37 @@
+name: Explore
+on:
+  push:
+    branches: [explore]
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - run: |
+          curl -fsSL https://www.kaggle.com/api/v1/datasets/view/finalboolean/aim-dataset-for-minecraft | jq '{licenseName, licenses, title, totalBytes, description}' || true
+          curl -fsSL -o d.zip https://www.kaggle.com/api/v1/datasets/download/finalboolean/aim-dataset-for-minecraft && ls -l d.zip && unzip -q -o d.zip -d d && rm d.zip
+          find d -type f -exec ls -l {} \; -exec head -n 6 {} \; -exec wc -l {} \;
+          pip install -q pandas numpy
+          python3 - <<'P'
+          import glob, pandas as pd
+          for f in glob.glob('d/**/*.csv', recursive=True):
+              t = pd.read_csv(f, nrows=3_000_000)
+              print('=====', f); print(t.dtypes); print(t.describe().to_string()); print(t.nunique())
+              print(t.iloc[1000:1040].to_string())
+          P
+  grim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+      - run: |
+          git clone -q https://github.com/GrimAnticheat/Grim grim && cd grim && git checkout -q 6fa07ea
+          bash ./gradlew :bukkit:shadowJar --no-configuration-cache 2>&1 | tail -40
+          find . -path '*libs*' -name '*.jar' -size +500k -exec ls -l {} \;
