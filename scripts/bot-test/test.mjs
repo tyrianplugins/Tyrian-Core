@@ -249,7 +249,7 @@ for (let i = 0; i < 2; i++) {
 }
 check('BuDly: fly', await caught('fly'), report())
 await place('60.5 -60 50.5')
-await cheat(5, tick => { me().onGround = true; me().position = me().position.offset(tick % 100 < 50 ? 0.7 : -0.7, 0, 0) })
+await cheat(6, tick => { me().onGround = true; me().position = me().position.offset(tick % 40 < 20 ? 0.7 : -0.7, 0, 0) })
 check('BuDly: speed', await caught('speed'), report())
 await place('60.5 -60 50.5')
 await cheat(4, tick => { me().position = me().position.offset(0, tick % 20 === 0 ? 1 : tick % 20 === 1 ? -1 : 0, 0) })
