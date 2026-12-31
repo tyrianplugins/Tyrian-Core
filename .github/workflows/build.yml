@@ -251,7 +251,7 @@ jobs:
 
           # The same clients against BuDly with its engine.
           sed -i 's/^  engine: false/  engine: true/' tyrian.yml && grep -q '^  engine: true' tyrian.yml
-          rm -f bots-failed
+          rm -f bots-failed && printf 'allow-flight=true\n' >> server.properties # vanilla would kick the flying test cheater
           BOTS=yes SCRIPT_NAME=engine-test boot server4b.log 'budly' 'plugins'
           test ! -e bots-failed
           grep -q 'The engine is running' server4b.log

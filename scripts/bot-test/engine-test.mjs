@@ -31,6 +31,17 @@ async function join (username) {
   bot._client.prependListener('entity_velocity', packet => { const { x, y, z } = packet.velocity; packet.velocity = { x: x * 8000, y: y * 8000, z: z * 8000 } })
   let spawned = false
   bot.once('spawn', () => { spawned = true })
+  // Real clients tell which keys are pressed, mineflayer only does so for sneaking.
+  const pressed = () => { const c = bot.controlState; return { forward: c.forward, backward: c.back, left: c.left, right: c.right, jump: c.jump, shift: c.sneak, sprint: c.sprint } }
+  let sent = JSON.stringify({ forward: false, backward: false, left: false, right: false, jump: false, shift: false, sprint: false })
+  const write = bot._client.write
+  bot._client.write = function (name, data) {
+    if (['position', 'position_look', 'look', 'flying', 'tick_end'].includes(name) && bot.controlState && JSON.stringify(pressed()) !== sent) {
+      sent = JSON.stringify(pressed())
+      write.call(this, 'player_input', { inputs: pressed() })
+    }
+    return write.call(this, name, data)
+  }
   check(`${username} is in`, await until(() => spawned, 20000))
   return bot
 }
@@ -52,6 +63,7 @@ for (const bot of [alice, bob]) { bot.setControlState('sprint', true); bot.setCo
 await sleep(6000)
 for (const bot of [alice, bob]) bot.clearControlStates()
 await sleep(1000)
+console.log(fs.readFileSync('logs/tyrian-budly.log', 'utf8').split('\n').slice(skipped).filter(line => / (Alice|Bob) /.test(line)).slice(0, 14).join('\n'))
 console.log('honest walking', alice.entity.position.x.toFixed(1), details('Alice'), details('Bob'))
 check('honest walking: no alert', alice.entity.position.x > 70 && accused('Alice').length === 0 && accused('Bob').length === 0, `${accused('Alice')} ${accused('Bob')}`)
 
