@@ -443,6 +443,15 @@ public class TyrianTestSuite {
         assertTrue((double) call("budly.Aim", "angle", angle, 0.0, 1.62, 0.0, 180f, 0f, 0.0, 0.0, 3.0, 0.6, 1.8) > 140, "looks away");
     }
 
+    @Test
+    void engineGroups() throws Exception {
+        final Class<?>[] text = {String.class};
+        for (final String[] pair : new String[][]{{"Simulation", "MOVEMENT"}, {"TimerLimit", "MOVEMENT"}, {"Phase", "MOVEMENT"}, {"AntiKB", "KNOCKBACK"}, {"AntiExplosion", "KNOCKBACK"},
+            {"Reach", "REACH"}, {"Hitboxes", "HITBOX"}, {"FastBreak", "BUILDING"}, {"RotationPlace", "BUILDING"}, {"BadPacketsA", "PACKETS"}, {"Post", "PACKETS"}, {"NoSlow", "ACTIONS"}, {"SprintB", "ACTIONS"}}) {
+            assertEquals(pair[1], call("budly.BuDly$Check", "ofEngine", text, pair[0]).toString());
+        }
+    }
+
     private static java.nio.FloatBuffer floats(final String name) throws Exception {
         try (var in = TyrianTestSuite.class.getResourceAsStream("/tyrian/" + name)) {
             return java.nio.ByteBuffer.wrap(in.readAllBytes()).asFloatBuffer();

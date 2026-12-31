@@ -251,7 +251,7 @@ public final class BuDly implements Listener, Runnable {
         for (Engine.Flag flag = Engine.poll(); flag != null; flag = Engine.poll()) {
             final Watch watch = this.players.get(flag.player());
             if (watch != null) {
-                this.fail(watch, Check.ofEngine(flag.check()), flag.check() + (flag.details().isBlank() ? "" : " (" + flag.details().replaceAll(" /gl .*", "") + ")"));
+                this.fail(watch, Check.ofEngine(flag.check()), weight(flag), flag.check() + (flag.details().isBlank() ? "" : " (" + flag.details().replaceAll(" /gl .*", "") + ")"));
             }
         }
         final Set<UUID> ignored = new HashSet<>();
@@ -530,14 +530,30 @@ public final class BuDly implements Listener, Runnable {
 
     // ---- results ----
 
+    /** A tenth of a block too much in one tick is no rounding mistake any more, so it counts like many small ones. */
+    static double weight(final Engine.Flag flag) {
+        if (!flag.check().equals("Simulation")) {
+            return 1;
+        }
+        try {
+            return Double.parseDouble(flag.details().split(" ", 2)[0]) >= 0.1 ? 5 : 1;
+        } catch (final NumberFormatException ex) {
+            return 1;
+        }
+    }
+
     private void fail(final Watch watch, final Check check, final String reason) {
+        this.fail(watch, check, 1, reason);
+    }
+
+    private void fail(final Watch watch, final Check check, final double weight, final String reason) {
         final Player player = watch.player;
         if (!check.enabled || check.replacedByEngine() && Engine.active() || player.hasPermission("tyrian.budly.bypass")) {
             return;
         }
-        final double times = watch.failed.merge(check, 1.0, Double::sum);
+        final double times = watch.failed.merge(check, weight, Double::sum);
         final int count = (int) Math.ceil(times);
-        if (count <= 5 || count % 10 == 0) { // movement can fail twenty times per second
+        if (count <= 5 || count % 10 < weight) { // movement can fail twenty times per second
             this.lines.add(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS) + " " + player.getName() + " " + check.key() + " #" + count + ": " + reason + ", ping " + player.getPing());
         }
         if (times < check.alertAt - 0.5) { // some of it may be forgotten already

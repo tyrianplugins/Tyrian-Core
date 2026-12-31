@@ -67,6 +67,21 @@ console.log(fs.readFileSync('logs/tyrian-budly.log', 'utf8').split('\n').slice(s
 console.log('honest walking', alice.entity.position.x.toFixed(1), details('Alice'), details('Bob'))
 check('honest walking: no alert', alice.entity.position.x > 70 && accused('Alice').length === 0 && accused('Bob').length === 0, `${accused('Alice')} ${accused('Bob')}`)
 
+// ---- honest, in a 1.8 fight: knockback, and blocking with the sword ----
+await command('give Alice minecraft:diamond_sword'); await command('tp Alice 60.5 -60 50.5 0 0'); await command('tp Bob 60.5 -60 52.5 180 0'); await sleep(1500)
+await alice.equip(alice.inventory.items().find(item => item.name === 'diamond_sword'), 'hand')
+for (let i = 0; i < 16; i++) {
+  if (i === 8) alice.activateItem()
+  const target = bob.players.Alice.entity
+  await bob.lookAt(target.position.offset(0, 1.2, 0), true); bob.attack(target)
+  await sleep(900)
+  if (i % 4 === 3) { await command('tp Alice 60.5 -60 50.5 0 0'); await command('effect give Alice minecraft:instant_health 1 5') }
+}
+alice.deactivateItem()
+await command('budly Alice')
+console.log('honest fight', details('Alice'), details('Bob'))
+check('honest fight: no alert', accused('Alice').length === 0 && accused('Bob').length === 0, `${accused('Alice')} ${accused('Bob')}`)
+
 // ---- cheats, only reported ----
 mallory.physicsEnabled = false
 let everyTick = () => {}
@@ -84,6 +99,12 @@ check('engine: fly', await caught('movement'), details('Mallory'))
 await place('60.5 -60 50.5')
 await cheat(4, tick => { me().onGround = true; me().position = me().position.offset(tick % 80 < 40 ? 0.32 : -0.32, 0, 0) })
 console.log('engine: slightly too fast', details('Mallory'))
+
+await command('give Mallory minecraft:diamond_sword'); await place('60.5 -60 50.5'); await sleep(500)
+await mallory.equip(mallory.inventory.items().find(item => item.name === 'diamond_sword'), 'hand')
+mallory.physicsEnabled = true; await mallory.look(-Math.PI / 2, 0, true); mallory.setControlState('forward', true); await sleep(500)
+mallory.activateItem(); await sleep(4000); mallory.deactivateItem(); mallory.clearControlStates(); mallory.physicsEnabled = false
+check('engine: walks at full speed while blocking', /NoSlow/.test(details('Mallory')), details('Mallory'))
 
 await command('tp Bob 60.5 -60 53.9 180 0'); await place('60.5 -60 50.5 0 0'); await command('attribute Bob minecraft:knockback_resistance base set 1')
 for (let i = 0; i < 6; i++) {
