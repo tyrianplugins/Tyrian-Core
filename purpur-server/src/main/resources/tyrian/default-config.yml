@@ -39,7 +39,7 @@ budly:
   # The engine calculates every movement that is possible in the real game. It is GrimAC, built into the server.
   # Needs some memory and a restart to change. Its own settings are in plugins/BuDly. Off if you install GrimAC yourself.
   engine: true
-  # A neural network that learned from the aim of real players. Runs on this server, sends nothing. It never kicks.
+  # A neural network that learned from the aim of real players. Runs on this server, sends nothing. It only alerts staff.
   ai: true
   # How sure BuDly has to be for a kick. 3 = at the first alert, 12 = at four times that.
   kick-at: 12

@@ -443,6 +443,53 @@ public class TyrianTestSuite {
         assertTrue((double) call("budly.Aim", "angle", angle, 0.0, 1.62, 0.0, 180f, 0f, 0.0, 0.0, 3.0, 0.6, 1.8) > 140, "looks away");
     }
 
+    private static java.nio.FloatBuffer floats(final String name) throws Exception {
+        try (var in = TyrianTestSuite.class.getResourceAsStream("/tyrian/" + name)) {
+            return java.nio.ByteBuffer.wrap(in.readAllBytes()).asFloatBuffer();
+        }
+    }
+
+    private static float[][] rows(final java.nio.FloatBuffer data, final int rows, final int columns) {
+        final float[][] result = new float[rows][columns];
+        for (final float[] row : result) {
+            data.get(row);
+        }
+        return result;
+    }
+
+    /** The server has to calculate the same as the training did, otherwise the network judges nonsense. */
+    @Test
+    void networkMatchesTheTraining() throws Exception {
+        final Object brain = call("budly.Brain", "load", new Class<?>[0]);
+        final Method judge = method(brain, "judge");
+        final var data = floats("budly-aim-test.bin");
+        final float[][][] windows = {rows(data, 7, 40), rows(data, 7, 40), rows(data, 7, 40), rows(data, 7, 40)};
+        for (final float[][] window : windows) {
+            final float expected = data.get();
+            assertEquals(expected, (float) judge.invoke(brain, (Object) window), 0.01, "expected " + expected);
+        }
+
+        final var fight = floats("budly-window-test.bin");
+        final float[][] raw = rows(fight, 5, 41); // yaw, pitch and the opponent relative to the player
+        final float[][] wanted = rows(fight, 7, 40);
+        final float[][] ticks = new float[5][41];
+        for (int i = 0; i < 41; i++) {
+            final double flat = Math.hypot(raw[2][i], raw[4][i]);
+            final double height = raw[3][i] + 0.9 - 1.62;
+            ticks[0][i] = raw[0][i];
+            ticks[1][i] = raw[1][i];
+            ticks[2][i] = (float) Math.toDegrees(Math.atan2(-raw[2][i], raw[4][i]));
+            ticks[3][i] = (float) -Math.toDegrees(Math.atan2(height, flat));
+            ticks[4][i] = (float) Math.sqrt(flat * flat + height * height);
+        }
+        final float[][] window = (float[][]) call("budly.Duel", "window", new Class<?>[]{float[][].class}, (Object) ticks);
+        for (int row = 0; row < 7; row++) {
+            for (int i = 0; i < 40; i++) {
+                assertEquals(wanted[row][i], window[row][i], 0.002, "row " + row + " tick " + i);
+            }
+        }
+    }
+
     // ---- antibot ----
 
     @Test

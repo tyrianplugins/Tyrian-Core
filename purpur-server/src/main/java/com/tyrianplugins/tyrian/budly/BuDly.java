@@ -150,8 +150,8 @@ public final class BuDly implements Listener, Runnable {
     private static int kickAt;
     private static double maxClicks;
     private static boolean aiEnabled;
-    /** Above the worst honest player of the training. See scripts/budly-ai/report.md */
-    private static final double AI_LIMIT = 99;
+    /** Well above the 1.3 at which the training found all cheats, because an accusation is worse than a miss. */
+    private static final double AI_LIMIT = 2.5;
     private static final Brain brain = loadBrain();
 
     private final Map<UUID, Watch> players = new HashMap<>();
@@ -558,13 +558,8 @@ public final class BuDly implements Listener, Runnable {
                 }
             }
             case AUTO_CLICKER, AIM, MULTI_HIT, NO_SWING, REACH, HITBOX -> watch.noHitsUntil = this.now + 40;
-            case AI_AIM -> {
-                if (times >= 1.5) { // once is only a hint
-                    watch.noHitsUntil = this.now + 100;
-                }
-            }
             default -> {
-                // the engine already pulls the player back or cancels the packet
+                // The engine already pulls the player back or cancels the packet. The network only gives a hint to staff.
             }
         }
         if (action.equals("kick") && check != Check.AI_AIM && times >= check.alertAt * kickAt / 3.0) {
