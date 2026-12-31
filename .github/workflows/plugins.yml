@@ -24,6 +24,15 @@ jobs:
             25
             21
       - uses: gradle/actions/setup-gradle@v5
+      # The detection engine of BuDly, built from the source of GrimAC. Only when its script changed.
+      - uses: actions/cache@v5
+        id: engine
+        with:
+          path: purpur-server/src/main/resources/tyrian/budly-engine.jar
+          key: budly-engine-${{ hashFiles('scripts/budly-engine/build.sh') }}
+      - name: Build the BuDly engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: JAVA_HOME=$JAVA_HOME_25_X64 bash scripts/budly-engine/build.sh purpur-server/src/main/resources/tyrian/budly-engine.jar
       - name: Build
         run: |
           git config --global user.email "no-reply@github.com" && git config --global user.name "Github Actions"

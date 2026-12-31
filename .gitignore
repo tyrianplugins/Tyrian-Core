@@ -61,3 +61,4 @@ manifest.mf
 *.jar
 test-plugin.settings.gradle.kts
 node_modules/
+purpur-server/src/main/resources/tyrian/budly-engine.jar

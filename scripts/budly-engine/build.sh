@@ -21,6 +21,9 @@ for file in common/src/main/resources/config/*.yml; do change "$file" 's/^check-
 # Tyrian decides when staff hear of something and what happens then.
 for file in common/src/main/resources/punishments/*.yml; do change "$file" '/\[\(alert\|webhook\|proxy\)\]"/d'; done
 
+# The results are in logs/tyrian-budly.log already.
+for file in common/src/main/resources/database/*.yml; do change "$file" '0,/^  enabled: true/s//  enabled: false/'; done
+
 bash ./gradlew :bukkit:shadowJar --no-daemon --no-configuration-cache -Prelease=true -q
 JAR=$(ls -S bukkit/build/libs/*.jar | grep -v 'sources\|javadoc' | head -n 1)
 mkdir -p "$(dirname "$OUT")" && cp "$JAR" "$OUT"

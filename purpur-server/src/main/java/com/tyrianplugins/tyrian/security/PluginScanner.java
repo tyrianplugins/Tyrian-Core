@@ -619,6 +619,11 @@ public final class PluginScanner {
 
     // ---- information ----
 
+    /** Whether the plugin folder holds this plugin. Works before anything is loaded. */
+    public static boolean isInstalled(final String plugin) {
+        return loaded.values().stream().anyMatch(jar -> jar.plugin.equalsIgnoreCase(plugin));
+    }
+
     /** Lines for /tyrian plugin info. */
     static List<String> describe(final String plugin) {
         final List<String> lines = new ArrayList<>();

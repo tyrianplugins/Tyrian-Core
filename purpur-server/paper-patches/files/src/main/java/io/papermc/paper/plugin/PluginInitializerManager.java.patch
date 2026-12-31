@@ -8,3 +8,11 @@
          if (pluginSystem.pluginRemapper != null) pluginSystem.pluginRemapper.loadingPlugins();
  
          // Register the default plugin directory
+@@ -115,6 +_,7 @@
+         // Register plugins from the flag
+         @SuppressWarnings("unchecked")
+         java.util.List<Path> files = ((java.util.List<File>) optionSet.valuesOf("add-plugin")).stream().map(File::toPath).toList();
++        files = com.tyrianplugins.tyrian.budly.Engine.with(files); // Tyrian - the engine of BuDly comes with the server
+         io.papermc.paper.plugin.util.EntrypointUtil.registerProvidersFromSource(io.papermc.paper.plugin.provider.source.PluginFlagProviderSource.INSTANCE, files);
+ 
+         @SuppressWarnings("unchecked")

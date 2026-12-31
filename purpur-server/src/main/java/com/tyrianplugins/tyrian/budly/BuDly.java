@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -52,7 +53,14 @@ import org.slf4j.Logger;
 public final class BuDly implements Listener, Runnable {
 
     public enum Check {
-        AUTO_CLICKER(2), FLY(3), SPEED(3), HIGH_JUMP(3), NO_FALL(2), TIMER(3), REACH(3), AIM(3), MULTI_HIT(2), NO_SWING(4);
+        // Simple checks. The first five only run without the engine, which is far more exact.
+        FLY(3), SPEED(3), HIGH_JUMP(3), NO_FALL(2), TIMER(3), AUTO_CLICKER(2), AIM(3), MULTI_HIT(2), NO_SWING(4),
+        // Reach comes from the engine if it runs, otherwise from the simple check.
+        REACH(3),
+        // Engine. One tick of impossible movement is one failure, so that number is high.
+        MOVEMENT(100), KNOCKBACK(5), HITBOX(5), BUILDING(10), PACKETS(20), ACTIONS(10),
+        // The neural network. It needs at least 16 seconds of fighting for one failure.
+        AI_AIM(1);
 
         /** Times it has to fail before staff hear of it. */
         private final int alertAt;
@@ -64,6 +72,34 @@ public final class BuDly implements Listener, Runnable {
 
         public String key() {
             return this.name().toLowerCase(Locale.ROOT).replace('_', '-');
+        }
+
+        private boolean replacedByEngine() {
+            return this.ordinal() <= TIMER.ordinal();
+        }
+
+        /** The engine has about 150 checks. This is the group that one of them belongs to. */
+        static Check ofEngine(final String name) {
+            final String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.equals("reach")) {
+                return REACH;
+            } else if (lower.equals("hitboxes")) {
+                return HITBOX;
+            } else if (lower.startsWith("antikb") || lower.startsWith("antiexplosion") || lower.startsWith("knockback") || lower.startsWith("explosion")) {
+                return KNOCKBACK;
+            } else if (lower.contains("place") || lower.contains("break") || lower.contains("baritone") || lower.contains("scaffold")) {
+                return BUILDING;
+            } else if (lower.startsWith("badpackets") || lower.startsWith("packetorder") || lower.startsWith("crash") || lower.equals("post") || lower.startsWith("transaction") || lower.startsWith("exploit") || lower.startsWith("chat")) {
+                return PACKETS;
+            } else if (lower.equals("simulation") || lower.contains("groundspoof") || lower.contains("timer") || lower.equals("nofall") || lower.startsWith("flight") || lower.equals("phase")) {
+                return MOVEMENT;
+            }
+            return ACTIONS;
+        }
+
+        /** Slow checks forget one failure in 30 seconds. The group is empty again after five minutes at the latest. */
+        private double forgetPerSecond() {
+            return Math.max(FORGET_PER_SECOND, this.alertAt / 300.0);
         }
     }
 
@@ -92,6 +128,9 @@ public final class BuDly implements Listener, Runnable {
         private boolean steady;
         private Location safe;
         private int noHitsUntil;
+        private final Duel duel = brain == null ? null : new Duel(brain);
+        private Player opponent;
+        private int opponentUntil;
 
         private Watch(final Player player) {
             this.player = player;
@@ -110,6 +149,10 @@ public final class BuDly implements Listener, Runnable {
     private static String action = "alert";
     private static int kickAt;
     private static double maxClicks;
+    private static boolean aiEnabled;
+    /** Above the worst honest player of the training. See scripts/budly-ai/report.md */
+    private static final double AI_LIMIT = 99;
+    private static final Brain brain = loadBrain();
 
     private final Map<UUID, Watch> players = new HashMap<>();
     private final List<String> lines = new ArrayList<>();
@@ -119,14 +162,24 @@ public final class BuDly implements Listener, Runnable {
         action = TyrianConfig.mode("budly.action", List.of("alert", "stop", "kick"), "alert");
         enabled = TyrianConfig.bool("budly.enabled");
         kickAt = TyrianConfig.integer("budly.kick-at", 3, 1000);
+        aiEnabled = TyrianConfig.bool("budly.ai");
         maxClicks = TyrianConfig.decimal("budly.max-clicks-per-second", 10, 100);
         for (final Check check : Check.values()) {
             check.enabled = TyrianConfig.bool("budly.checks." + check.key());
         }
     }
 
+    private static Brain loadBrain() {
+        try {
+            return Brain.load();
+        } catch (final IOException | RuntimeException ex) {
+            LOGGER.error("The neural network of BuDly could not be loaded, everything else runs", ex);
+            return null;
+        }
+    }
+
     public static String describe() {
-        return enabled ? action : "off";
+        return enabled ? action + (Engine.active() ? ", engine on" : ", engine off") + (brain != null && aiEnabled ? ", AI on" : ", AI off") : "off";
     }
 
     // ---- players ----
@@ -195,6 +248,13 @@ public final class BuDly implements Listener, Runnable {
     public void run() {
         this.now++;
         final boolean normalSpeed = Bukkit.getServerTickManager().isRunningNormally() && Bukkit.getServerTickManager().getTickRate() == 20;
+        for (Engine.Flag flag = Engine.poll(); flag != null; flag = Engine.poll()) {
+            final Watch watch = this.players.get(flag.player());
+            if (watch != null) {
+                this.fail(watch, Check.ofEngine(flag.check()), flag.check() + (flag.details().isBlank() ? "" : " (" + flag.details().replaceAll(" /gl .*", "") + ")"));
+            }
+        }
+        final Set<UUID> ignored = new HashSet<>();
         for (final Watch watch : List.copyOf(this.players.values())) {
             final Player player = watch.player;
             final Location location = player.getLocation();
@@ -203,6 +263,9 @@ public final class BuDly implements Listener, Runnable {
                 watch.history.removeLast();
             }
             final boolean ignore = !enabled || !normalSpeed || player.hasPermission("tyrian.budly.bypass");
+            if (ignore) {
+                ignored.add(player.getUniqueId());
+            }
             if (watch.tap.pushed) {
                 watch.tap.pushed = false;
                 watch.motion.pause(40 + pingTicks(player));
@@ -221,10 +284,11 @@ public final class BuDly implements Listener, Runnable {
             if (this.now % 20 == 0) {
                 watch.steady = watch.framesThisSecond >= 18 && watch.framesThisSecond <= 22;
                 watch.framesThisSecond = 0;
-                watch.failed.replaceAll((check, times) -> Math.max(0, times - FORGET_PER_SECOND));
+                watch.failed.replaceAll((check, times) -> Math.max(0, times - check.forgetPerSecond()));
                 watch.alerted.entrySet().removeIf(entry -> watch.failed.getOrDefault(entry.getKey(), 0.0) < 0.5);
             }
         }
+        Engine.update(action.equals("alert"), ignored);
         if (this.now % 100 == 0) {
             this.flush(false);
         }
@@ -260,6 +324,8 @@ public final class BuDly implements Listener, Runnable {
                 }
             }
         }
+
+        this.duel(watch, frame);
 
         final double dx = frame.moved ? frame.x - watch.x : 0;
         final double dy = frame.moved ? frame.y - watch.y : 0;
@@ -303,6 +369,29 @@ public final class BuDly implements Listener, Runnable {
             case NO_FALL -> this.fail(watch, Check.NO_FALL, "claims to stand on the ground in the air");
             default -> {
             }
+        }
+    }
+
+    /** Feeds the neural network while the player fights somebody. */
+    private void duel(final Watch watch, final PacketTap.Frame frame) {
+        if (watch.duel == null || !aiEnabled) {
+            return;
+        }
+        final Player player = watch.player;
+        final Player opponent = watch.opponent;
+        final float[] view = watch.views.peekFirst();
+        if (opponent == null || this.now > watch.opponentUntil || !opponent.isOnline() || opponent.getWorld() != player.getWorld() || view == null || Double.isNaN(watch.x)
+            || frame.teleported || player.isInsideVehicle() || opponent.isInsideVehicle() || player.isGliding() || player.getPing() > 400) {
+            watch.duel.interrupt();
+            return;
+        }
+        final Location there = opponent.getLocation();
+        final double x = frame.moved ? frame.x : watch.x;
+        final double y = frame.moved ? frame.y : watch.y;
+        final double z = frame.moved ? frame.z : watch.z;
+        if (watch.duel.tick(view[0], view[1], there.getX() - x, there.getY() - y, there.getZ() - z, System.currentTimeMillis()) && watch.duel.score() > AI_LIMIT) {
+            watch.duel.restart();
+            this.fail(watch, Check.AI_AIM, String.format(Locale.ROOT, "aims like a cheat (AI score %.1f, limit %.1f)", watch.duel.score(), AI_LIMIT));
         }
     }
 
@@ -392,6 +481,11 @@ public final class BuDly implements Listener, Runnable {
             || player.isGliding() || victim.isGliding() || player.hasPermission("tyrian.budly.bypass")) {
             return;
         }
+        if (watch.opponent != victim && watch.duel != null) {
+            watch.duel.interrupt();
+        }
+        watch.opponent = victim;
+        watch.opponentUntil = this.now + 60;
         final Watch target = this.players.get(victim.getUniqueId());
         if (target == null || target.history.size() < 10) {
             return;
@@ -409,7 +503,7 @@ public final class BuDly implements Listener, Runnable {
                 nearest = Math.min(nearest, Aim.distance(location.getX(), location.getY() + eye, location.getZ(), spot.x, spot.y, spot.z, width, height));
             }
         }
-        if (nearest > value(player, Attribute.ENTITY_INTERACTION_RANGE, 3) + 0.3) {
+        if (!Engine.active() && nearest > value(player, Attribute.ENTITY_INTERACTION_RANGE, 3) + 0.3) {
             this.fail(watch, Check.REACH, String.format(Locale.ROOT, "hit from %.1f blocks away", nearest));
             if (this.now < watch.noHitsUntil) {
                 event.setCancelled(true);
@@ -438,16 +532,18 @@ public final class BuDly implements Listener, Runnable {
 
     private void fail(final Watch watch, final Check check, final String reason) {
         final Player player = watch.player;
-        if (!check.enabled || player.hasPermission("tyrian.budly.bypass")) {
+        if (!check.enabled || check.replacedByEngine() && Engine.active() || player.hasPermission("tyrian.budly.bypass")) {
             return;
         }
         final double times = watch.failed.merge(check, 1.0, Double::sum);
-        this.lines.add(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS) + " " + player.getName() + " " + check.key() + " #" + (int) Math.ceil(times) + ": " + reason + ", ping " + player.getPing());
+        final int count = (int) Math.ceil(times);
+        if (count <= 5 || count % 10 == 0) { // movement can fail twenty times per second
+            this.lines.add(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS) + " " + player.getName() + " " + check.key() + " #" + count + ": " + reason + ", ping " + player.getPing());
+        }
         if (times < check.alertAt - 0.5) { // some of it may be forgotten already
             return;
         }
-        final int count = (int) Math.ceil(times);
-        if (count >= watch.alerted.getOrDefault(check, 0) + (watch.alerted.containsKey(check) ? 5 : 0)) {
+        if (count >= watch.alerted.getOrDefault(check, 0) + (watch.alerted.containsKey(check) ? Math.max(5, check.alertAt) : 0)) {
             watch.alerted.put(check, count);
             Alerts.send("BuDly", player.getName() + " failed " + check.key() + " " + count + " times: " + reason + ". Watch the player before you punish");
         }
@@ -461,9 +557,17 @@ public final class BuDly implements Listener, Runnable {
                     Bukkit.getScheduler().runTask(TyrianPlugin.INSTANCE, () -> player.teleport(back));
                 }
             }
-            default -> watch.noHitsUntil = this.now + 40;
+            case AUTO_CLICKER, AIM, MULTI_HIT, NO_SWING, REACH, HITBOX -> watch.noHitsUntil = this.now + 40;
+            case AI_AIM -> {
+                if (times >= 1.5) { // once is only a hint
+                    watch.noHitsUntil = this.now + 100;
+                }
+            }
+            default -> {
+                // the engine already pulls the player back or cancels the packet
+            }
         }
-        if (action.equals("kick") && times >= kickAt) {
+        if (action.equals("kick") && check != Check.AI_AIM && times >= check.alertAt * kickAt / 3.0) {
             watch.failed.clear();
             Alerts.send("BuDly", player.getName() + " was kicked for " + check.key());
             Bukkit.getScheduler().runTask(TyrianPlugin.INSTANCE, () -> player.kick(Messages.get(player, "budly-kick")));
@@ -480,6 +584,10 @@ public final class BuDly implements Listener, Runnable {
         report.add(String.format(Locale.ROOT, "Clicks per second: %.1f now, %.1f highest", watch.clicks.rate(), watch.clicks.highest()));
         report.add(watch.clicks.lastDrift() < 0 ? "Rhythm: not enough clicks in a row yet"
             : String.format(Locale.ROOT, "Rhythm: %.2f (a machine is near 0.3 or below, people are mostly above 0.6)", watch.clicks.lastDrift()));
+        if (watch.duel != null && aiEnabled) {
+            report.add(Double.isNaN(watch.duel.score()) ? "AI: not enough fighting yet"
+                : String.format(Locale.ROOT, "AI: score %.1f after %d of 8 fights of 2 seconds (alert above %.1f)", watch.duel.score(), watch.duel.judged(), AI_LIMIT));
+        }
         report.add("Ping: " + player.getPing() + " ms");
         boolean any = false;
         for (final Map.Entry<Check, Double> entry : watch.failed.entrySet()) {

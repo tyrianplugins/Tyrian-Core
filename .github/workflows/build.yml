@@ -32,8 +32,19 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            25
+            21
       - uses: gradle/actions/setup-gradle@v5
+      # The detection engine of BuDly, built from the source of GrimAC. Only when its script changed.
+      - uses: actions/cache@v5
+        id: engine
+        with:
+          path: purpur-server/src/main/resources/tyrian/budly-engine.jar
+          key: budly-engine-${{ hashFiles('scripts/budly-engine/build.sh') }}
+      - name: Build the BuDly engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: JAVA_HOME=$JAVA_HOME_25_X64 bash scripts/budly-engine/build.sh purpur-server/src/main/resources/tyrian/budly-engine.jar
       - name: Configure Git
         run: git config --global user.email "no-reply@github.com" && git config --global user.name "Github Actions"
       - name: Apply patches
@@ -119,7 +130,7 @@ jobs:
           jar cf plugins/evil.jar -C evil/classes .
           echo "$(sha256sum evil/classes/Evil.class | cut -d ' ' -f 1) TestMalware" > tyrian-malware-hashes.txt
           # Contained on purpose only in the second boot; the first one shows that every attempt fails on its own.
-          printf 'security:\n  op-guard:\n    mode: "block"\n  containment:\n    enabled: false\n' > tyrian.yml
+          printf 'security:\n  op-guard:\n    mode: "block"\n  containment:\n    enabled: false\nbudly:\n  engine: false\n  action: "alert"\n' > tyrian.yml
 
           # A harmless plugin that must keep working, and that the backdoor tries to infect.
           mkdir -p good/classes
@@ -162,7 +173,7 @@ jobs:
               sleep 2
             done
             if [ "${BOTS:-}" = yes ]; then
-              timeout 700 node ../scripts/bot-test/test.mjs console "$log" || echo failed > bots-failed
+              timeout 700 node ../scripts/bot-test/${SCRIPT_NAME:-test}.mjs console "$log" || echo failed > bots-failed
             fi
             for command in "$@"; do echo "$command" >&3 || true; sleep 2; done
             sleep 6
@@ -237,6 +248,13 @@ jobs:
           # server.properties was written by hand above, so its two values are not defaults.
           grep -q '^.*16 settings changed' server4.log
           cmp spigot.before spigot.yml
+
+          # The same clients against BuDly with its engine.
+          sed -i 's/^  engine: false/  engine: true/' tyrian.yml && grep -q '^  engine: true' tyrian.yml
+          rm -f bots-failed
+          BOTS=yes SCRIPT_NAME=engine-test boot server4b.log 'budly' 'plugins'
+          test ! -e bots-failed
+          grep -q 'The engine is running' server4b.log
 
           # From here on with the start script. The files of another version must not be started.
           echo eula=true > eula.txt

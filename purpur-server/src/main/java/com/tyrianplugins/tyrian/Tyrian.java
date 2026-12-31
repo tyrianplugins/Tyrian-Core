@@ -7,6 +7,7 @@ import com.tyrianplugins.tyrian.antibot.SpamGuard;
 import com.tyrianplugins.tyrian.backup.Backups;
 import com.tyrianplugins.tyrian.budly.BuDly;
 import com.tyrianplugins.tyrian.budly.BuDlyCommand;
+import com.tyrianplugins.tyrian.budly.Engine;
 import com.tyrianplugins.tyrian.combat.CombatListener;
 import com.tyrianplugins.tyrian.combat.LegacyCombat;
 import com.tyrianplugins.tyrian.command.TyrianCommand;
@@ -83,6 +84,7 @@ public final class Tyrian {
         plugins.registerEvents(new SpamGuard(), TyrianPlugin.INSTANCE);
         budly = new BuDly();
         budly.start();
+        plugins.registerEvents(new Engine(), TyrianPlugin.INSTANCE);
         Bukkit.getServer().getCommandMap().register("tyrian", new BuDlyCommand(budly));
         plugins.registerEvents(budly, TyrianPlugin.INSTANCE);
         Bukkit.getScheduler().runTaskTimer(TyrianPlugin.INSTANCE, budly, 1L, 1L);

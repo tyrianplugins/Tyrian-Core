@@ -35,22 +35,36 @@ antibot:
 budly:
   enabled: true
   # alert = tell staff and Discord. stop = also pull cheaters back and cancel their hits. kick = also kick them.
-  # Stay on alert until you have seen that it is right on your server.
-  action: "alert"
-  # Failures of one check before a kick. One is forgotten every 30 seconds.
+  action: "stop"
+  # The engine calculates every movement that is possible in the real game. It is GrimAC, built into the server.
+  # Needs some memory and a restart to change. Its own settings are in plugins/BuDly. Off if you install GrimAC yourself.
+  engine: true
+  # A neural network that learned from the aim of real players. Runs on this server, sends nothing. It never kicks.
+  ai: true
+  # How sure BuDly has to be for a kick. 3 = at the first alert, 12 = at four times that.
   kick-at: 12
   max-clicks-per-second: 25.0
   checks:
+    # Always
     auto-clicker: true
+    aim: true
+    multi-hit: true
+    no-swing: true
+    reach: true
+    ai-aim: true
+    # From the engine
+    movement: true
+    knockback: true
+    hitbox: true
+    building: true
+    packets: true
+    actions: true
+    # Instead of the engine when it is off
     fly: true
     speed: true
     high-jump: true
     no-fall: true
     timer: true
-    reach: true
-    aim: true
-    multi-hit: true
-    no-swing: true
 
 # Copies of all worlds. Files that did not change take no extra space.
 backups:
