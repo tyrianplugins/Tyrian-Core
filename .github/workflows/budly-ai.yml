@@ -1,0 +1,24 @@
+name: Train BuDly
+on:
+  workflow_dispatch:
+  push:
+    branches: [train]
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          curl -fsSL -o /tmp/d.zip https://www.kaggle.com/api/v1/datasets/download/finalboolean/aim-dataset-for-minecraft
+          unzip -q /tmp/d.zip -d /tmp/data && rm /tmp/d.zip
+          pip install -q numpy polars && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          python3 scripts/budly-ai/train.py /tmp/data out
+          cat out/report.md >> "$GITHUB_STEP_SUMMARY"
+          for file in aim.bin aim-test.bin; do echo "=== $file"; gzip -9c "out/$file" | base64 -w 200; done; echo "=== end"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: aim
+          path: out
