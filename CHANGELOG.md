@@ -2,6 +2,20 @@
 
 Every change to the core gets a section here. The newest one becomes the text of the GitHub release, and the build fails if it is missing.
 
+## 2.1.0 (2026-12-31)
+
+**BuDly 2: a much stronger anticheat.**
+
+### Added
+- **A simulation engine**, built from [GrimAC](https://github.com/GrimAnticheat/Grim) and part of the server jar. It calculates every movement that is possible in the real game and compares it with what the player did: fly, speed, step, timer, no fall, no slow, no knockback, reach from 3.0005 blocks, hit boxes, scaffold, fast break, elytra and vehicle cheats, broken packets and crash exploits.
+- **A neural network for aim.** It learned from the recorded aim of about 1,300 real players and from many kinds of aimbots, and runs on your own server without sending anything. It only alerts staff.
+- `/budly <player>` also shows the AI score.
+
+### Changed
+- New servers start with `budly.action: stop`, which pulls cheaters back and cancels impossible hits. **Existing servers keep their setting**, use `/budly stop` to switch.
+- The simple movement checks of 2.0.0 only run when the engine is off.
+- The engine stays off if you have GrimAC as a plugin. Turn it off yourself with `budly.engine: false`.
+
 ## 2.0.0 (2026-12-31)
 
 **World backups, the BuDly anticheat, a stronger antibot, and a server that starts faster and needs less memory.**

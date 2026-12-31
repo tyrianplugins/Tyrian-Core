@@ -73,9 +73,10 @@ await alice.equip(alice.inventory.items().find(item => item.name === 'diamond_sw
 for (let i = 0; i < 16; i++) {
   if (i === 8) alice.activateItem()
   const target = bob.players.Alice.entity
+  if (target.position.distanceTo(bob.entity.position) > 2.6) { await command('tp Alice 60.5 -60 50.5 0 0'); await sleep(900) } // an honest player cannot hit further either
   await bob.lookAt(target.position.offset(0, 1.2, 0), true); bob.attack(target)
   await sleep(900)
-  if (i % 4 === 3) { await command('tp Alice 60.5 -60 50.5 0 0'); await command('effect give Alice minecraft:instant_health 1 5') }
+  if (i % 4 === 3) await command('effect give Alice minecraft:instant_health 1 5')
 }
 alice.deactivateItem()
 await command('budly Alice')
@@ -113,6 +114,7 @@ for (let i = 0; i < 6; i++) {
 check('engine: reach of 3.1 blocks', await caught('reach') || /reach|hitbox/.test(details('Mallory')), details('Mallory'))
 
 await place('60.5 -60 50.5 0 0'); await command('tp Alice 60.5 -60 52.5 180 0'); await sleep(1500)
+await command('effect give Mallory minecraft:resistance 30 4 true'); await command('clear Alice')
 for (let i = 0; i < 8; i++) { // Mallory takes no knockback, because the physics are off
   await alice.lookAt(alice.players.Mallory.entity.position.offset(0, 1.2, 0), true); alice.attack(alice.players.Mallory.entity); await sleep(700)
 }

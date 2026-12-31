@@ -57,7 +57,7 @@ To build locally: JDK 21, then `./gradlew applyAllPatches`, then `./gradlew crea
 | | Op guard: reports (or blocks) plugins that give operator, whichever way they do it | alert |
 | | Operator approval: only approved players can be operator, every approval sends an alert | on |
 | | Discord webhook alerts | not set |
-| BuDly | Anticheat for auto clickers, movement, reach, aim and timer | alert |
+| BuDly | Anticheat: simulation engine from GrimAC, neural network for aim, auto clicker checks | stop |
 | Backups | All worlds every 6 hours, restore with one command | on |
 | Antibot | New players join twice and must move like a real client; similar names and join floods are refused | on |
 | Languages | English and Hungarian texts, chosen by the player's game | auto |
@@ -174,17 +174,21 @@ The shared list is downloaded from this repository at every start, and nothing i
 
 ## BuDly
 
-| Check | Finds |
+BuDly is made of three parts that report to one place:
+
+| Part | Finds |
 |---|---|
-| auto-clicker | More than 25 clicks per second, or a beat that is as even as a machine |
-| fly, high-jump, no-fall | Staying in the air, jumping too high, claiming to stand on the ground while falling |
-| speed, timer | Moving faster than possible, a game that runs too fast |
-| reach, aim | Hits from too far away, or at players outside of the view |
-| multi-hit, no-swing | Several targets at the same moment, hits without moving the arm |
+| **Engine**, built from [GrimAC](https://github.com/GrimAnticheat/Grim) | Fly, speed, step, timer, no fall, no slow, no knockback, reach, hit boxes, scaffold, fast break, elytra and vehicle cheats, broken packets |
+| **Neural network** | Aimbots and aim assist, also smooth ones |
+| **Own checks** | Auto clickers, hits outside of the view, several targets at once, hits without moving the arm |
 
-BuDly counts in ticks of the player's own game, so a bad connection does not look like cheating. It stays silent near water, ice, slime, ladders, boats and after knockback. Bedrock players of Floodgate are skipped. Everything is in `logs/tyrian-budly.log`.
+`/budly stop` pulls cheaters back and cancels impossible hits, `/budly alert` only tells staff, `/budly kick` also kicks. Everything is in `logs/tyrian-budly.log`. The engine has its own settings in `plugins/BuDly` and its own command `/grim`.
 
-**Limits:** tested with bots, not yet with many real players, so keep it on `alert` first and watch people before you punish. Auto clickers that vary their speed like a person, and small changes to reach, speed or knockback, are not found. If you need more, use [GrimAC](https://modrinth.com/plugin/grimac) and turn BuDly off with `/budly off`.
+**The neural network** was trained with [the Aim Dataset for Minecraft](https://www.kaggle.com/datasets/finalboolean/aim-dataset-for-minecraft) (MIT licence), the aim of real players on a PvP server. It was then tested on 382 honest players that it had never seen, with 33 hours of fighting: one was suspected wrongly, and more than 99% of the simulated aimbots were found. The limit on the server is stricter than in that test. Real cheat clients can behave differently, so it only alerts staff: watch the player before you punish. How it was made is in [train.py](scripts/budly-ai/train.py).
+
+**Limits:** tested with bots that behave honestly and bots that cheat, not with real cheat clients. Auto clickers that vary their speed like a person are not found. Bedrock players are mostly skipped.
+
+**Licence:** GrimAC is under the [GPLv3](https://github.com/GrimAnticheat/Grim/blob/2.0/LICENSE), and so is the engine. [build.sh](scripts/budly-engine/build.sh) builds it from the original source and holds every change to it.
 
 ## Backups
 
